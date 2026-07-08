@@ -1,0 +1,73 @@
+# STM32H753 IoT Manager
+
+Aplikacja full-stack do zarządzania urządzeniami IoT STM32H753. Repo zawiera backend NestJS, frontend Vue 3/Vite, worker pod telemetrię, schemat Prisma/PostgreSQL, Docker Compose i GitHub Actions.
+
+## Uruchomienie lokalne
+
+1. Skopiuj konfigurację:
+
+```bash
+cp .env.example .env
+```
+
+2. Zainstaluj zależności:
+
+```bash
+npm install
+npm run prisma:generate
+```
+
+3. Uruchom aplikację:
+
+```bash
+npm run dev
+```
+
+Frontend działa na `http://localhost:5173`, backend na `http://localhost:3000/api`, Swagger na `http://localhost:3000/api/docs`.
+
+Konto demo:
+
+```text
+admin@example.com / admin123
+operator@example.com / operator123
+```
+
+## Docker
+
+```bash
+docker compose up --build
+```
+
+W trybie demo API korzysta z danych mock (`APP_DATA_MODE=mock`), a PostgreSQL jest przygotowany pod migrację trwałego stanu przez Prisma. Zmiana na prawdziwy PostgreSQL/RDS powinna wymagać głównie konfiguracji `DATABASE_URL` i implementacji repozytoriów Prisma zamiast mock store.
+
+## Zakres aplikacji
+
+- Użytkownicy, rejestracja, logowanie, JWT access token i HttpOnly refresh cookie.
+- Role systemowe oraz role per urządzenie: `OWNER`, `TECHNICIAN`, `OPERATOR`, `VIEWER`.
+- Lista urządzeń, szczegóły, status online/offline, firmware, konfiguracja, AWS Thing, debug.
+- Dashboard z aktywnymi urządzeniami, offline, alarmami, telemetrią i jobami.
+- Telemetria z filtrowaniem i wykresami ECharts.
+- Alarmy i zdarzenia z poziomami `INFO`, `WARNING`, `ALARM`, `CRITICAL`.
+- Logi diagnostyczne oraz czasowy tryb debug.
+- Konfiguracja desired/reported przygotowana pod AWS IoT Device Shadow.
+- Provisioning z jednorazowym tokenem aktywacyjnym i limitem prób.
+- AWS IoT Jobs, retry, statusy i metadane firmware/S3.
+- Worker pod odbiór wiadomości z SQS.
+- Docker Compose dla frontend, backend, worker i PostgreSQL.
+- CI z lintingiem, type-checkiem, testami, buildem i obrazami Docker.
+
+## Najważniejsze komendy
+
+```bash
+npm run dev
+npm run build
+npm run lint
+npm run typecheck
+npm run test
+npm run format:write
+npm run prisma:migrate
+```
+
+## Zmienne środowiskowe
+
+Wszystkie adresy, sekrety i konfiguracja środowiska są w `.env.example`. Sekrety, certyfikaty i pliki `.env` są ignorowane przez Git.

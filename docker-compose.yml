@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: iot_app
+      POSTGRES_USER: iot
+      POSTGRES_PASSWORD: iot
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U iot -d iot_app']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      APP_DATA_MODE: mock
+      API_PORT: 3000
+      FRONTEND_ORIGIN: http://localhost:8080
+      DATABASE_URL: postgresql://iot:iot@postgres:5432/iot_app?schema=public
+      JWT_ACCESS_SECRET: local-access-secret
+      JWT_REFRESH_SECRET: local-refresh-secret
+      COOKIE_SECURE: 'false'
+      AWS_REGION: eu-central-1
+    ports:
+      - '3000:3000'
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      APP_DATA_MODE: mock
+      DATABASE_URL: postgresql://iot:iot@postgres:5432/iot_app?schema=public
+      AWS_REGION: eu-central-1
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_URL: http://localhost:3000/api
+        VITE_REALTIME_URL: http://localhost:3000/realtime
+    depends_on:
+      - api
+    ports:
+      - '8080:80'
+
+volumes:
+  postgres-data:

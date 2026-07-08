@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SystemRole {
+  SYSTEM_ADMIN
+  USER
+}
+
+enum DeviceAccessRole {
+  OWNER
+  TECHNICIAN
+  OPERATOR
+  VIEWER
+}
+
+enum DeviceLifecycleStatus {
+  ACTIVE
+  INACTIVE
+  ERROR
+}
+
+enum ConnectionStatus {
+  ONLINE
+  OFFLINE
+}
+
+enum ProvisioningStatus {
+  NOT_STARTED
+  TOKEN_ISSUED
+  IN_PROGRESS
+  PROVISIONED
+  FAILED
+}
+
+enum EventSeverity {
+  INFO
+  WARNING
+  ALARM
+  CRITICAL
+}
+
+enum EventStatus {
+  NEW
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum LogLevel {
+  ERROR
+  WARN
+  INFO
+  DEBUG
+  TRACE
+}
+
+enum JobStatus {
+  QUEUED
+  IN_PROGRESS
+  SUCCEEDED
+  FAILED
+  RETRYING
+}
+
+enum FirmwareIntegrityStatus {
+  PENDING
+  VALID
+  INVALID
+}
+
+model User {
+  id               String             @id @default(uuid())
+  email            String             @unique
+  name             String
+  passwordHash     String
+  systemRole       SystemRole         @default(USER)
+  refreshTokenHash String?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  assignments      DeviceAssignment[]
+  configurationChanges ConfigurationHistory[]
+  provisioningTokens ProvisioningToken[]
+  jobs             Job[]
+}
+
+model Device {
+  id                   String                @id @default(uuid())
+  deviceId             String                @unique
+  serialNumber         String                @unique
+  name                 String
+  status               DeviceLifecycleStatus @default(INACTIVE)
+  connectionStatus     ConnectionStatus      @default(OFFLINE)
+  lastSeenAt           DateTime?
+  firmwareVersion      String                @default("0.0.0")
+  configurationVersion Int                   @default(1)
+  awsThingName         String?
+  awsIotConnected      Boolean               @default(false)
+  debugEnabled         Boolean               @default(false)
+  debugExpiresAt       DateTime?
+  debugLogLevel        LogLevel              @default(INFO)
+  provisioningStatus   ProvisioningStatus    @default(NOT_STARTED)
+  currentJobId         String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+
+  assignments          DeviceAssignment[]
+  telemetry            Telemetry[]
+  events               Event[]
+  logs                 DiagnosticLog[]
+  configurations       ConfigurationHistory[]
+  provisioningTokens   ProvisioningToken[]
+  jobs                 Job[]
+}
+
+model DeviceAssignment {
+  userId    String
+  deviceId  String
+  role      DeviceAccessRole
+  createdAt DateTime @default(now())
+
+  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, deviceId])
+}
+
+model Telemetry {
+  id         String   @id @default(uuid())
+  deviceId   String
+  metric     String
+  value      Float
+  unit       String
+  recordedAt DateTime @default(now())
+
+  device     Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, metric, recordedAt])
+}
+
+model Event {
+  id                   String        @id @default(uuid())
+  deviceId             String
+  severity             EventSeverity
+  code                 String
+  message              String
+  status               EventStatus   @default(NEW)
+  acknowledgedByUserId String?
+  acknowledgedAt       DateTime?
+  createdAt            DateTime      @default(now())
+
+  device               Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, severity, status, createdAt])
+}
+
+model DiagnosticLog {
+  id        String   @id @default(uuid())
+  deviceId  String
+  level     LogLevel
+  message   String
+  createdAt DateTime @default(now())
+
+  device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, level, createdAt])
+}
+
+model ConfigurationHistory {
+  id              String   @id @default(uuid())
+  deviceId        String
+  version         Int
+  desired         Json
+  changedByUserId String
+  createdAt       DateTime @default(now())
+
+  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  changedBy       User   @relation(fields: [changedByUserId], references: [id])
+
+  @@index([deviceId, version])
+}
+
+model ProvisioningToken {
+  id              String   @id @default(uuid())
+  deviceId        String
+  tokenHash       String
+  expiresAt       DateTime
+  maxAttempts     Int      @default(5)
+  attempts        Int      @default(0)
+  consumedAt      DateTime?
+  createdByUserId String
+  createdAt       DateTime @default(now())
+
+  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  createdBy       User   @relation(fields: [createdByUserId], references: [id])
+
+  @@index([deviceId, expiresAt])
+}
+
+model Job {
+  id              String                  @id @default(uuid())
+  deviceId        String
+  type            String
+  status          JobStatus               @default(QUEUED)
+  progressPercent Int                     @default(0)
+  s3Key           String?
+  firmwareVersion String?
+  checksum        String?
+  integrityStatus FirmwareIntegrityStatus @default(PENDING)
+  retryCount      Int                     @default(0)
+  createdByUserId String
+  createdAt       DateTime                @default(now())
+  updatedAt       DateTime                @updatedAt
+
+  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  createdBy       User   @relation(fields: [createdByUserId], references: [id])
+  history         JobHistory[]
+
+  @@index([deviceId, status, createdAt])
+}
+
+model JobHistory {
+  id        String    @id @default(uuid())
+  jobId     String
+  status    JobStatus
+  message   String
+  createdAt DateTime  @default(now())
+
+  job       Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+}
+
+model Firmware {
+  id        String   @id @default(uuid())
+  version   String   @unique
+  fileName  String
+  sizeBytes Int
+  checksum  String
+  s3Key     String
+  createdAt DateTime @default(now())
+}

@@ -1,0 +1,216 @@
+export enum SystemRole {
+  SystemAdmin = 'SYSTEM_ADMIN',
+  User = 'USER'
+}
+
+export enum DeviceAccessRole {
+  Owner = 'OWNER',
+  Technician = 'TECHNICIAN',
+  Operator = 'OPERATOR',
+  Viewer = 'VIEWER'
+}
+
+export enum DeviceLifecycleStatus {
+  Active = 'ACTIVE',
+  Inactive = 'INACTIVE',
+  Error = 'ERROR'
+}
+
+export enum ConnectionStatus {
+  Online = 'ONLINE',
+  Offline = 'OFFLINE'
+}
+
+export enum ProvisioningStatus {
+  NotStarted = 'NOT_STARTED',
+  TokenIssued = 'TOKEN_ISSUED',
+  InProgress = 'IN_PROGRESS',
+  Provisioned = 'PROVISIONED',
+  Failed = 'FAILED'
+}
+
+export enum EventSeverity {
+  Info = 'INFO',
+  Warning = 'WARNING',
+  Alarm = 'ALARM',
+  Critical = 'CRITICAL'
+}
+
+export enum EventStatus {
+  New = 'NEW',
+  Acknowledged = 'ACKNOWLEDGED',
+  Resolved = 'RESOLVED'
+}
+
+export enum LogLevel {
+  Error = 'ERROR',
+  Warn = 'WARN',
+  Info = 'INFO',
+  Debug = 'DEBUG',
+  Trace = 'TRACE'
+}
+
+export enum JobStatus {
+  Queued = 'QUEUED',
+  InProgress = 'IN_PROGRESS',
+  Succeeded = 'SUCCEEDED',
+  Failed = 'FAILED',
+  Retrying = 'RETRYING'
+}
+
+export enum FirmwareIntegrityStatus {
+  Pending = 'PENDING',
+  Valid = 'VALID',
+  Invalid = 'INVALID'
+}
+
+export interface SessionUser {
+  sub: string;
+  email: string;
+  systemRole: SystemRole;
+}
+
+export interface UserRecord {
+  id: string;
+  email: string;
+  name: string;
+  passwordHash: string;
+  systemRole: SystemRole;
+  createdAt: string;
+  refreshTokenHash?: string;
+}
+
+export interface DeviceConfiguration {
+  telemetry: {
+    frequencySeconds: number;
+    enabledMetrics: string[];
+  };
+  diagnostics: {
+    logLevel: LogLevel;
+    maxMessageBytes: number;
+  };
+  network: {
+    mqttKeepAliveSeconds: number;
+  };
+  firmware: {
+    allowRollback: boolean;
+  };
+}
+
+export interface DeviceRecord {
+  id: string;
+  deviceId: string;
+  serialNumber: string;
+  name: string;
+  status: DeviceLifecycleStatus;
+  connectionStatus: ConnectionStatus;
+  lastSeenAt: string | null;
+  firmwareVersion: string;
+  configurationVersion: number;
+  awsThingName: string | null;
+  awsIotConnected: boolean;
+  debugMode: {
+    enabled: boolean;
+    expiresAt: string | null;
+    logLevel: LogLevel;
+  };
+  currentJobId: string | null;
+  provisioningStatus: ProvisioningStatus;
+  configuration: {
+    desired: DeviceConfiguration;
+    reported: DeviceConfiguration;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeviceAssignmentRecord {
+  userId: string;
+  deviceId: string;
+  role: DeviceAccessRole;
+  createdAt: string;
+}
+
+export interface ConfigurationHistoryRecord {
+  id: string;
+  deviceId: string;
+  version: number;
+  desired: DeviceConfiguration;
+  changedByUserId: string;
+  createdAt: string;
+}
+
+export interface TelemetryRecord {
+  id: string;
+  deviceId: string;
+  metric: string;
+  value: number;
+  unit: string;
+  recordedAt: string;
+}
+
+export interface EventRecord {
+  id: string;
+  deviceId: string;
+  severity: EventSeverity;
+  code: string;
+  message: string;
+  status: EventStatus;
+  createdAt: string;
+  acknowledgedByUserId?: string;
+  acknowledgedAt?: string;
+}
+
+export interface DiagnosticLogRecord {
+  id: string;
+  deviceId: string;
+  level: LogLevel;
+  message: string;
+  createdAt: string;
+}
+
+export interface ProvisioningTokenRecord {
+  id: string;
+  deviceId: string;
+  token: string;
+  expiresAt: string;
+  maxAttempts: number;
+  attempts: number;
+  consumedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+}
+
+export interface JobRecord {
+  id: string;
+  deviceId: string;
+  type: 'FIRMWARE_UPDATE' | 'SERVICE_OPERATION' | 'CONFIG_SYNC' | 'REBOOT';
+  status: JobStatus;
+  progressPercent: number;
+  s3Key?: string;
+  firmwareVersion?: string;
+  checksum?: string;
+  integrityStatus: FirmwareIntegrityStatus;
+  retryCount: number;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JobHistoryRecord {
+  id: string;
+  jobId: string;
+  status: JobStatus;
+  message: string;
+  createdAt: string;
+}
+
+export interface FirmwareRecord {
+  id: string;
+  version: string;
+  fileName: string;
+  sizeBytes: number;
+  checksum: string;
+  s3Key: string;
+  createdAt: string;
+}
