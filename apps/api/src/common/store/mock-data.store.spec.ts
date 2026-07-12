@@ -1,0 +1,87 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PrismaService } from '../prisma/prisma.service';
+import {
+  ConnectionStatus,
+  DeviceAccessRole,
+  DeviceLifecycleStatus,
+  LogLevel,
+  ProvisioningStatus
+} from '../types';
+import { MockDataStore } from './mock-data.store';
+
+describe('MockDataStore', () => {
+  it('hydrates persisted MQTT data when the API starts in Prisma mode', async () => {
+    const persistedAt = new Date('2026-07-12T12:00:00.000Z');
+    const deviceFindMany = vi.fn().mockResolvedValue([
+      {
+        id: 'persisted-device',
+        deviceId: 'stm32-persisted',
+        serialNumber: 'STM753-PERSISTED',
+        name: 'Persisted STM32',
+        status: DeviceLifecycleStatus.Active,
+        connectionStatus: ConnectionStatus.Online,
+        lastSeenAt: persistedAt,
+        firmwareVersion: '1.0.0',
+        configurationVersion: 2,
+        awsThingName: null,
+        awsIotConnected: true,
+        debugEnabled: false,
+        debugExpiresAt: null,
+        debugLogLevel: LogLevel.Info,
+        provisioningStatus: ProvisioningStatus.Provisioned,
+        currentJobId: null,
+        createdAt: persistedAt,
+        updatedAt: persistedAt
+      }
+    ]);
+    const telemetryFindMany = vi.fn().mockResolvedValue([
+      {
+        id: 'persisted-telemetry',
+        deviceId: 'persisted-device',
+        metric: 'temperature',
+        value: 24.5,
+        unit: 'degC',
+        recordedAt: persistedAt
+      }
+    ]);
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(true),
+      device: { findMany: deviceFindMany },
+      telemetry: { findMany: telemetryFindMany },
+      event: { findMany: vi.fn().mockResolvedValue([]) },
+      diagnosticLog: { findMany: vi.fn().mockResolvedValue([]) },
+      job: { findMany: vi.fn().mockResolvedValue([]) },
+      jobHistory: { findMany: vi.fn().mockResolvedValue([]) },
+      firmware: { findMany: vi.fn().mockResolvedValue([]) }
+    } as unknown as PrismaService;
+    const store = new MockDataStore(prisma);
+
+    await store.ready();
+
+    expect(deviceFindMany).toHaveBeenCalledTimes(1);
+    expect(telemetryFindMany).toHaveBeenCalledWith({
+      orderBy: { recordedAt: 'desc' },
+      take: 5_000
+    });
+    expect(store.devices).toContainEqual(
+      expect.objectContaining({
+        id: 'persisted-device',
+        deviceId: 'stm32-persisted',
+        lastSeenAt: persistedAt.toISOString()
+      })
+    );
+    expect(store.telemetry).toContainEqual(
+      expect.objectContaining({
+        id: 'persisted-telemetry',
+        deviceId: 'persisted-device',
+        value: 24.5
+      })
+    );
+    expect(store.assignments).toContainEqual(
+      expect.objectContaining({
+        deviceId: 'persisted-device',
+        role: DeviceAccessRole.Owner
+      })
+    );
+  });
+});

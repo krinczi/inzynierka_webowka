@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import { ConnectionStatus, EventSeverity, EventStatus, LogLevel } from '../common/types';
 import { RealtimeGateway } from '../messaging/realtime.gateway';
@@ -13,7 +14,17 @@ describe('IotIngestService', () => {
     process.env.IOT_INGEST_SECRET = '';
   });
 
-  function createService() {
+  function createPrismaMock() {
+    return {
+      shouldUsePrisma: vi.fn().mockReturnValue(true),
+      device: { upsert: vi.fn() },
+      telemetry: { createMany: vi.fn() },
+      event: { upsert: vi.fn() },
+      diagnosticLog: { upsert: vi.fn() }
+    } as unknown as PrismaService;
+  }
+
+  function createService(prisma?: PrismaService) {
     const store = new MockDataStore();
     const realtime = {
       publish: vi.fn()
@@ -22,7 +33,7 @@ describe('IotIngestService', () => {
     return {
       store,
       realtime,
-      service: new IotIngestService(store, realtime)
+      service: new IotIngestService(store, realtime, prisma)
     };
   }
 
@@ -103,6 +114,37 @@ describe('IotIngestService', () => {
         deviceId: 'stm32-telemetry',
         inserted: 4
       })
+    );
+  });
+
+  it('persists telemetry samples when Prisma mode is enabled', async () => {
+    const prisma = createPrismaMock();
+    const { service, store, realtime } = createService(prisma);
+
+    await service.ingest({
+      topic: `${topicPrefix}/stm32-persisted/telemetry`,
+      payload: {
+        voltage: 3.3,
+        temperature: 24.5
+      }
+    });
+
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32-persisted')!;
+    expect(prisma.device.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: device.id } })
+    );
+    expect(prisma.telemetry.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.arrayContaining([
+          expect.objectContaining({ metric: 'voltage', value: 3.3, unit: 'V' }),
+          expect.objectContaining({ metric: 'temperature', value: 24.5, unit: 'degC' })
+        ]),
+        skipDuplicates: true
+      })
+    );
+    expect(realtime.publish).toHaveBeenCalledWith(
+      'iot.telemetry',
+      expect.objectContaining({ deviceId: 'stm32-persisted', inserted: 2 })
     );
   });
 
