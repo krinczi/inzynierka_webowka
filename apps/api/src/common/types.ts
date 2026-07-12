@@ -169,6 +169,18 @@ export interface DiagnosticLogRecord {
   createdAt: string;
 }
 
+export interface CommandRecord {
+  id: string;
+  commandId: string;
+  deviceId: string;
+  type: string;
+  value: unknown;
+  topic: string;
+  sentToAws: boolean;
+  requestedByUserId: string;
+  requestedAt: string;
+}
+
 export interface ProvisioningTokenRecord {
   id: string;
   deviceId: string;

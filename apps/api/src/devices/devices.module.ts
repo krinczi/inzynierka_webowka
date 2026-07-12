@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
+import { AwsModule } from '../aws/aws.module';
 import { DevicesController } from './devices.controller';
 import { DevicesService } from './devices.service';
 
 @Module({
+  imports: [AwsModule],
   controllers: [DevicesController],
   providers: [DevicesService],
   exports: [DevicesService]

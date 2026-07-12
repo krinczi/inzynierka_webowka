@@ -79,6 +79,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 const devices = ref<Array<{ id: string; name: string }>>([]);
 const jobs = ref<Array<Record<string, any>>>([]);
@@ -114,4 +115,5 @@ function deviceName(id: string) {
 }
 
 onMounted(load);
+useRealtimeRefresh(['iot.job.result', 'iot.status'], load);
 </script>

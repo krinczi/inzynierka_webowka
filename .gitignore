@@ -5,6 +5,9 @@ coverage/
 .vite/
 .turbo/
 .cache/
+.edge-debug/
+.edge-profile/
+*.tsbuildinfo
 
 .env
 .env.*
@@ -25,3 +28,6 @@ pnpm-debug.log*
 *.p12
 *.pfx
 *.cert
+AWS-KEYS/
+certs/
+secrets/

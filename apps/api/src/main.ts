@@ -1,4 +1,8 @@
 import 'reflect-metadata';
+import { loadLocalEnv } from './common/env/load-env';
+
+loadLocalEnv();
+
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';

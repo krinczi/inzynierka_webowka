@@ -59,6 +59,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 interface Device {
   id: string;
@@ -104,4 +105,5 @@ function formatDate(value: string | null) {
 }
 
 onMounted(load);
+useRealtimeRefresh(['iot.status', 'iot.telemetry', 'iot.alert'], load);
 </script>

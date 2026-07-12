@@ -4,7 +4,15 @@ import tseslint from 'typescript-eslint';
 
 export default [
   {
-    ignores: ['dist/**', 'coverage/**', 'node_modules/**', '.idea/**', 'prettier.config.cjs']
+    ignores: [
+      'dist/**',
+      'coverage/**',
+      'node_modules/**',
+      '.idea/**',
+      '.edge-debug/**',
+      '.edge-profile/**',
+      'prettier.config.cjs'
+    ]
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

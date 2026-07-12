@@ -112,6 +112,7 @@ model Device {
   telemetry            Telemetry[]
   events               Event[]
   logs                 DiagnosticLog[]
+  commands             Command[]
   configurations       ConfigurationHistory[]
   provisioningTokens   ProvisioningToken[]
   jobs                 Job[]
@@ -168,6 +169,22 @@ model DiagnosticLog {
   device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId, level, createdAt])
+}
+
+model Command {
+  id                String   @id @default(uuid())
+  commandId         String   @unique
+  deviceId          String
+  type              String
+  value             Json?
+  topic             String
+  sentToAws         Boolean  @default(false)
+  requestedByUserId String
+  requestedAt       DateTime @default(now())
+
+  device            Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, requestedAt])
 }
 
 model ConfigurationHistory {

@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: iot
       POSTGRES_PASSWORD: iot
     ports:
-      - '5432:5432'
+      - '55432:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -33,6 +33,10 @@ services:
       JWT_REFRESH_SECRET: local-refresh-secret
       COOKIE_SECURE: 'false'
       AWS_REGION: eu-central-1
+      AWS_IOT_REGION: ${AWS_IOT_REGION:-eu-north-1}
+      AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:-}
+      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/dev/devices}
+      IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:-local-ingest-secret}
     ports:
       - '3000:3000'
 
@@ -48,6 +52,15 @@ services:
       APP_DATA_MODE: mock
       DATABASE_URL: postgresql://iot:iot@postgres:5432/iot_app?schema=public
       AWS_REGION: eu-central-1
+      AWS_IOT_REGION: ${AWS_IOT_REGION:-eu-north-1}
+      AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:-}
+      AWS_IOT_CLIENT_ID: ${AWS_IOT_CLIENT_ID:-iot-manager-worker-dev}
+      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/dev/devices}
+      AWS_IOT_CERT_PATH: ${AWS_IOT_CERT_PATH:-}
+      AWS_IOT_KEY_PATH: ${AWS_IOT_KEY_PATH:-}
+      AWS_IOT_CA_PATH: ${AWS_IOT_CA_PATH:-}
+      IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:-local-ingest-secret}
+      API_INTERNAL_URL: http://api:3000/api
 
   web:
     build:

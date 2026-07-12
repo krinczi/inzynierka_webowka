@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -6,6 +6,7 @@ import { SessionUser } from '../common/types';
 import { DevicesService } from './devices.service';
 import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
+import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
 @ApiTags('devices')
@@ -30,6 +31,24 @@ export class DevicesController {
     return this.devicesService.details(id, user);
   }
 
+  @Get(':id/telemetry')
+  telemetry(
+    @Param('id') id: string,
+    @CurrentUser() user: SessionUser,
+    @Query('limit') limit?: string
+  ) {
+    return this.devicesService.telemetry(id, user, limit ? Number(limit) : undefined);
+  }
+
+  @Get(':id/events')
+  events(
+    @Param('id') id: string,
+    @CurrentUser() user: SessionUser,
+    @Query('limit') limit?: string
+  ) {
+    return this.devicesService.events(id, user, limit ? Number(limit) : undefined);
+  }
+
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateDeviceDto, @CurrentUser() user: SessionUser) {
     return this.devicesService.update(id, dto, user);
@@ -38,5 +57,14 @@ export class DevicesController {
   @Post(':id/assignments')
   assign(@Param('id') id: string, @Body() dto: AssignDeviceDto, @CurrentUser() user: SessionUser) {
     return this.devicesService.assign(id, dto, user);
+  }
+
+  @Post(':id/commands')
+  sendCommand(
+    @Param('id') id: string,
+    @Body() dto: SendDeviceCommandDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.devicesService.sendCommand(id, dto, user);
   }
 }

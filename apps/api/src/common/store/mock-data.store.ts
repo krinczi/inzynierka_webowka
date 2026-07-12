@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../prisma/prisma.service';
 import {
   ConfigurationHistoryRecord,
   ConnectionStatus,
+  CommandRecord,
   DeviceAccessRole,
   DeviceAssignmentRecord,
   DeviceConfiguration,
@@ -29,6 +31,7 @@ import {
 @Injectable()
 export class MockDataStore {
   private seeded = false;
+  private syncedFromPrisma = false;
 
   users: UserRecord[] = [];
   devices: DeviceRecord[] = [];
@@ -36,14 +39,18 @@ export class MockDataStore {
   telemetry: TelemetryRecord[] = [];
   events: EventRecord[] = [];
   diagnosticLogs: DiagnosticLogRecord[] = [];
+  commands: CommandRecord[] = [];
   configurationHistory: ConfigurationHistoryRecord[] = [];
   provisioningTokens: ProvisioningTokenRecord[] = [];
   jobs: JobRecord[] = [];
   jobHistory: JobHistoryRecord[] = [];
   firmware: FirmwareRecord[] = [];
 
+  constructor(@Optional() private readonly prisma?: PrismaService) {}
+
   async ready() {
     if (this.seeded) {
+      await this.syncFromPrismaOnce();
       return;
     }
 
@@ -305,5 +312,211 @@ export class MockDataStore {
         createdAt: iso(60)
       }
     ];
+
+    await this.syncFromPrismaOnce();
+  }
+
+  private async syncFromPrismaOnce() {
+    if (this.syncedFromPrisma || !this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    this.syncedFromPrisma = true;
+    const [
+      devices,
+      telemetry,
+      events,
+      diagnosticLogs,
+      jobs,
+      jobHistory,
+      firmware
+    ] = await Promise.all([
+      this.prisma.device.findMany(),
+      this.prisma.telemetry.findMany({
+        orderBy: { recordedAt: 'desc' },
+        take: 5_000
+      }),
+      this.prisma.event.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 2_000
+      }),
+      this.prisma.diagnosticLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 500
+      }),
+      this.prisma.job.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 1_000
+      }),
+      this.prisma.jobHistory.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 2_000
+      }),
+      this.prisma.firmware.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 500
+      })
+    ]);
+
+    this.upsertById(
+      this.devices,
+      devices.map((device) => ({
+        id: device.id,
+        deviceId: device.deviceId,
+        serialNumber: device.serialNumber,
+        name: device.name,
+        status: device.status as DeviceLifecycleStatus,
+        connectionStatus: device.connectionStatus as ConnectionStatus,
+        lastSeenAt: this.isoOrNull(device.lastSeenAt),
+        firmwareVersion: device.firmwareVersion,
+        configurationVersion: device.configurationVersion,
+        awsThingName: device.awsThingName,
+        awsIotConnected: device.awsIotConnected,
+        debugMode: {
+          enabled: device.debugEnabled,
+          expiresAt: this.isoOrNull(device.debugExpiresAt),
+          logLevel: device.debugLogLevel as LogLevel
+        },
+        currentJobId: device.currentJobId,
+        provisioningStatus: device.provisioningStatus as ProvisioningStatus,
+        configuration: {
+          desired: this.defaultConfiguration(),
+          reported: this.defaultConfiguration()
+        },
+        createdAt: device.createdAt.toISOString(),
+        updatedAt: device.updatedAt.toISOString()
+      }))
+    );
+
+    const admin = this.users.find((user) => user.systemRole === SystemRole.SystemAdmin);
+    if (admin) {
+      for (const device of devices) {
+        const hasAssignment = this.assignments.some(
+          (assignment) => assignment.userId === admin.id && assignment.deviceId === device.id
+        );
+        if (!hasAssignment) {
+          this.assignments.push({
+            userId: admin.id,
+            deviceId: device.id,
+            role: DeviceAccessRole.Owner,
+            createdAt: device.createdAt.toISOString()
+          });
+        }
+      }
+    }
+
+    this.upsertById(
+      this.telemetry,
+      telemetry.map((entry) => ({
+        id: entry.id,
+        deviceId: entry.deviceId,
+        metric: entry.metric,
+        value: entry.value,
+        unit: entry.unit,
+        recordedAt: entry.recordedAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.events,
+      events.map((event) => ({
+        id: event.id,
+        deviceId: event.deviceId,
+        severity: event.severity as EventSeverity,
+        code: event.code,
+        message: event.message,
+        status: event.status as EventStatus,
+        acknowledgedByUserId: event.acknowledgedByUserId ?? undefined,
+        acknowledgedAt: this.isoOrUndefined(event.acknowledgedAt),
+        createdAt: event.createdAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.diagnosticLogs,
+      diagnosticLogs.map((log) => ({
+        id: log.id,
+        deviceId: log.deviceId,
+        level: log.level as LogLevel,
+        message: log.message,
+        createdAt: log.createdAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.jobs,
+      jobs.map((job) => ({
+        id: job.id,
+        deviceId: job.deviceId,
+        type: job.type as JobRecord['type'],
+        status: job.status as JobStatus,
+        progressPercent: job.progressPercent,
+        s3Key: job.s3Key ?? undefined,
+        firmwareVersion: job.firmwareVersion ?? undefined,
+        checksum: job.checksum ?? undefined,
+        integrityStatus: job.integrityStatus as FirmwareIntegrityStatus,
+        retryCount: job.retryCount,
+        createdByUserId: job.createdByUserId,
+        createdAt: job.createdAt.toISOString(),
+        updatedAt: job.updatedAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.jobHistory,
+      jobHistory.map((entry) => ({
+        id: entry.id,
+        jobId: entry.jobId,
+        status: entry.status as JobStatus,
+        message: entry.message,
+        createdAt: entry.createdAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.firmware,
+      firmware.map((entry) => ({
+        id: entry.id,
+        version: entry.version,
+        fileName: entry.fileName,
+        sizeBytes: entry.sizeBytes,
+        checksum: entry.checksum,
+        s3Key: entry.s3Key,
+        createdAt: entry.createdAt.toISOString()
+      }))
+    );
+  }
+
+  private defaultConfiguration(): DeviceConfiguration {
+    return {
+      telemetry: {
+        frequencySeconds: 30,
+        enabledMetrics: ['temperature', 'voltage', 'current', 'signal', 'humidity']
+      },
+      diagnostics: {
+        logLevel: LogLevel.Info,
+        maxMessageBytes: 512
+      },
+      network: {
+        mqttKeepAliveSeconds: 60
+      },
+      firmware: {
+        allowRollback: false
+      }
+    };
+  }
+
+  private isoOrNull(value: Date | null) {
+    return value ? value.toISOString() : null;
+  }
+
+  private isoOrUndefined(value: Date | null) {
+    return value ? value.toISOString() : undefined;
+  }
+
+  private upsertById<T extends { id: string }>(target: T[], entries: T[]) {
+    for (const entry of entries) {
+      const existingIndex = target.findIndex((item) => item.id === entry.id);
+      if (existingIndex >= 0) {
+        target[existingIndex] = entry;
+      } else {
+        target.push(entry);
+      }
+    }
   }
 }

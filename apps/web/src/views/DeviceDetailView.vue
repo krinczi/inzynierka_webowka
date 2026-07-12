@@ -36,6 +36,39 @@
       </div>
     </div>
 
+    <section class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Komenda testowa STM32</h2>
+          <p class="muted">Publikacja na topic MQTT urządzenia: <strong>cmd</strong>.</p>
+        </div>
+        <div class="toolbar">
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="commandSending"
+            @click="sendLedCommand(false)"
+          >
+            <i class="pi pi-power-off" />
+            LED off
+          </button>
+          <button
+            class="primary-button"
+            type="button"
+            :disabled="commandSending"
+            @click="sendLedCommand(true)"
+          >
+            <i class="pi pi-bolt" />
+            LED on
+          </button>
+        </div>
+      </div>
+      <p v-if="commandResult" class="metric-chip">
+        {{ commandResult }}
+      </p>
+      <p v-if="commandError" class="error-box">{{ commandError }}</p>
+    </section>
+
     <div class="two-column">
       <section class="panel">
         <div class="panel-header">
@@ -112,11 +145,44 @@ import { onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 const route = useRoute();
 const device = ref<Record<string, any> | null>(null);
+const commandSending = ref(false);
+const commandResult = ref('');
+const commandError = ref('');
 
-onMounted(async () => {
+async function loadDevice() {
   device.value = await api<Record<string, any>>(`/devices/${route.params.id}`);
-});
+}
+
+onMounted(loadDevice);
+useRealtimeRefresh(
+  ['iot.status', 'iot.telemetry', 'iot.alert', 'iot.diagnostic', 'iot.config.reported'],
+  loadDevice
+);
+
+async function sendLedCommand(value: boolean) {
+  commandSending.value = true;
+  commandResult.value = '';
+  commandError.value = '';
+
+  try {
+    const result = await api<Record<string, any>>(`/devices/${route.params.id}/commands`, {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'set_led',
+        value
+      })
+    });
+    commandResult.value = result.sentToAws
+      ? `Wysłano ${result.commandId} na ${result.topic}.`
+      : `Zapisano ${result.commandId}, ale AWS_IOT_ENDPOINT nie jest ustawiony.`;
+  } catch (error) {
+    commandError.value = error instanceof Error ? error.message : 'Nie udało się wysłać komendy.';
+  } finally {
+    commandSending.value = false;
+  }
+}
 </script>

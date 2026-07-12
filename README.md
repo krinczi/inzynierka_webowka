@@ -7,7 +7,7 @@ Aplikacja full-stack do zarządzania urządzeniami IoT STM32H753. Repo zawiera b
 1. Skopiuj konfigurację:
 
 ```bash
-cp .env.example .env
+cp .env .env
 ```
 
 2. Zainstaluj zależności:

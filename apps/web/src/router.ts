@@ -27,7 +27,13 @@ export const router = createRouter({
     { path: '/configuration', name: 'configuration', component: ConfigurationView },
     { path: '/provisioning', name: 'provisioning', component: ProvisioningView },
     { path: '/jobs', name: 'jobs', component: JobsView },
-    { path: '/firmware', name: 'firmware', component: FirmwareView }
+    { path: '/firmware', name: 'firmware', component: FirmwareView },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: DashboardView,
+      meta: { unknownRoute: true }
+    }
   ]
 });
 
@@ -36,13 +42,22 @@ router.beforeEach(async (to) => {
   if (to.meta.public) {
     return true;
   }
+  if (to.meta.unknownRoute && auth.isAuthenticated) {
+    return { name: 'dashboard' };
+  }
   if (auth.isAuthenticated) {
     return true;
   }
   try {
     await auth.loadMe();
+    if (to.meta.unknownRoute) {
+      return { name: 'dashboard' };
+    }
     return true;
   } catch {
+    if (to.meta.unknownRoute) {
+      return { name: 'login' };
+    }
     return { name: 'login', query: { redirect: to.fullPath } };
   }
 });

@@ -1,11 +1,16 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { AwsIotService } from '../aws/aws-iot.service';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import {
+  CommandRecord,
   ConnectionStatus,
   DeviceAccessRole,
   DeviceLifecycleStatus,
   DeviceRecord,
+  EventSeverity,
+  EventStatus,
   LogLevel,
   ProvisioningStatus,
   SessionUser,
@@ -13,11 +18,16 @@ import {
 } from '../common/types';
 import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
+import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
 @Injectable()
 export class DevicesService {
-  constructor(private readonly store: MockDataStore) {}
+  constructor(
+    private readonly store: MockDataStore,
+    private readonly awsIotService: AwsIotService,
+    @Optional() private readonly prisma?: PrismaService
+  ) {}
 
   async list(user: SessionUser) {
     await this.store.ready();
@@ -99,6 +109,7 @@ export class DevicesService {
     };
 
     this.store.devices.push(device);
+    await this.persistDevice(device);
     this.store.assignments.push({
       userId: user.sub,
       deviceId: device.id,
@@ -116,7 +127,72 @@ export class DevicesService {
       DeviceAccessRole.Operator
     ]);
     Object.assign(device, dto, { updatedAt: new Date().toISOString() });
+    await this.persistDevice(device);
     return this.enrichDevice(device);
+  }
+
+  async telemetry(id: string, user: SessionUser, limit = 100) {
+    await this.getAuthorizedDevice(id, user);
+    return this.store.telemetry
+      .filter((entry) => entry.deviceId === id)
+      .sort((left, right) => right.recordedAt.localeCompare(left.recordedAt))
+      .slice(0, Math.min(Math.max(limit, 1), 500));
+  }
+
+  async events(id: string, user: SessionUser, limit = 100) {
+    await this.getAuthorizedDevice(id, user);
+    return this.store.events
+      .filter((event) => event.deviceId === id)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+      .slice(0, Math.min(Math.max(limit, 1), 500));
+  }
+
+  async sendCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
+    const device = await this.getAuthorizedDevice(id, user, [
+      DeviceAccessRole.Owner,
+      DeviceAccessRole.Technician,
+      DeviceAccessRole.Operator
+    ]);
+    const now = new Date();
+    const commandId = dto.commandId ?? `cmd-${randomUUID()}`;
+    const payload = {
+      commandId,
+      type: dto.type,
+      value: dto.value ?? true,
+      requestedAt: Math.floor(now.getTime() / 1000)
+    };
+    const publishResult = await this.awsIotService.publishCommand(device.deviceId, payload);
+
+    const commandRecord: CommandRecord = {
+      id: randomUUID(),
+      commandId,
+      deviceId: device.id,
+      type: dto.type,
+      value: payload.value,
+      topic: publishResult.topic,
+      sentToAws: publishResult.sentToAws,
+      requestedByUserId: user.sub,
+      requestedAt: now.toISOString()
+    };
+    this.store.commands.push(commandRecord);
+    const eventRecord = {
+      id: randomUUID(),
+      deviceId: device.id,
+      severity: EventSeverity.Info,
+      code: 'COMMAND_SENT',
+      message: `Wysłano komendę ${dto.type} do ${device.deviceId}.`,
+      status: EventStatus.New,
+      createdAt: now.toISOString()
+    };
+    this.store.events.push(eventRecord);
+    await this.persistCommand(commandRecord);
+    await this.persistEvent(eventRecord);
+
+    return {
+      commandId,
+      deviceId: device.deviceId,
+      ...publishResult
+    };
   }
 
   async assign(id: string, dto: AssignDeviceDto, user: SessionUser) {
@@ -181,5 +257,126 @@ export class DevicesService {
         (event) => event.deviceId === device.id && ['ALARM', 'CRITICAL'].includes(event.severity)
       ).length
     };
+  }
+
+  private async persistDevice(device: DeviceRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.device.upsert({
+      where: { id: device.id },
+      create: {
+        id: device.id,
+        deviceId: device.deviceId,
+        serialNumber: device.serialNumber,
+        name: device.name,
+        status: device.status,
+        connectionStatus: device.connectionStatus,
+        lastSeenAt: this.dateOrNull(device.lastSeenAt),
+        firmwareVersion: device.firmwareVersion,
+        configurationVersion: device.configurationVersion,
+        awsThingName: device.awsThingName,
+        awsIotConnected: device.awsIotConnected,
+        debugEnabled: device.debugMode.enabled,
+        debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
+        debugLogLevel: device.debugMode.logLevel,
+        provisioningStatus: device.provisioningStatus,
+        currentJobId: device.currentJobId,
+        createdAt: new Date(device.createdAt),
+        updatedAt: new Date(device.updatedAt)
+      },
+      update: {
+        deviceId: device.deviceId,
+        serialNumber: device.serialNumber,
+        name: device.name,
+        status: device.status,
+        connectionStatus: device.connectionStatus,
+        lastSeenAt: this.dateOrNull(device.lastSeenAt),
+        firmwareVersion: device.firmwareVersion,
+        configurationVersion: device.configurationVersion,
+        awsThingName: device.awsThingName,
+        awsIotConnected: device.awsIotConnected,
+        debugEnabled: device.debugMode.enabled,
+        debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
+        debugLogLevel: device.debugMode.logLevel,
+        provisioningStatus: device.provisioningStatus,
+        currentJobId: device.currentJobId,
+        updatedAt: new Date(device.updatedAt)
+      }
+    });
+  }
+
+  private async persistCommand(command: CommandRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    const value: unknown =
+      command.value === undefined ? null : JSON.parse(JSON.stringify(command.value));
+    const prisma = this.prisma as PrismaService & {
+      command: {
+        upsert: (args: unknown) => Promise<unknown>;
+      };
+    };
+    await prisma.command.upsert({
+      where: { commandId: command.commandId },
+      create: {
+        id: command.id,
+        commandId: command.commandId,
+        deviceId: command.deviceId,
+        type: command.type,
+        value,
+        topic: command.topic,
+        sentToAws: command.sentToAws,
+        requestedByUserId: command.requestedByUserId,
+        requestedAt: new Date(command.requestedAt)
+      },
+      update: {
+        type: command.type,
+        value,
+        topic: command.topic,
+        sentToAws: command.sentToAws,
+        requestedByUserId: command.requestedByUserId,
+        requestedAt: new Date(command.requestedAt)
+      }
+    });
+  }
+
+  private async persistEvent(event: {
+    id: string;
+    deviceId: string;
+    severity: EventSeverity;
+    code: string;
+    message: string;
+    status: EventStatus;
+    createdAt: string;
+  }) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.event.upsert({
+      where: { id: event.id },
+      create: {
+        id: event.id,
+        deviceId: event.deviceId,
+        severity: event.severity,
+        code: event.code,
+        message: event.message,
+        status: event.status,
+        createdAt: new Date(event.createdAt)
+      },
+      update: {
+        severity: event.severity,
+        code: event.code,
+        message: event.message,
+        status: event.status
+      }
+    });
+  }
+
+  private dateOrNull(value: string | null) {
+    return value ? new Date(value) : null;
   }
 }

@@ -111,6 +111,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 const devices = ref<Array<{ id: string; name: string }>>([]);
 const selectedDeviceId = ref('');
@@ -166,4 +167,6 @@ onMounted(async () => {
   selectedDeviceId.value = devices.value[0]?.id ?? '';
   await load();
 });
+
+useRealtimeRefresh(['iot.config.reported', 'iot.status'], load);
 </script>

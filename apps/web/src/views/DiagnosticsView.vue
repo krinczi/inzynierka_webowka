@@ -101,6 +101,7 @@
 import { onMounted, reactive, ref, watch } from 'vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 const devices = ref<Array<{ id: string; name: string }>>([]);
 const logs = ref<Array<Record<string, any>>>([]);
@@ -158,4 +159,6 @@ onMounted(async () => {
   await loadDebug();
   await loadLogs();
 });
+
+useRealtimeRefresh(['iot.diagnostic', 'iot.status'], loadLogs);
 </script>

@@ -8,6 +8,7 @@ import { DevicesModule } from './devices/devices.module';
 import { DiagnosticsModule } from './diagnostics/diagnostics.module';
 import { EventsModule } from './events/events.module';
 import { FirmwareModule } from './firmware/firmware.module';
+import { IotIngestModule } from './iot-ingest/iot-ingest.module';
 import { JobsModule } from './jobs/jobs.module';
 import { MessagingModule } from './messaging/messaging.module';
 import { ProvisioningModule } from './provisioning/provisioning.module';
@@ -29,6 +30,7 @@ import { UsersModule } from './users/users.module';
     JobsModule,
     FirmwareModule,
     AwsModule,
+    IotIngestModule,
     MessagingModule
   ]
 })

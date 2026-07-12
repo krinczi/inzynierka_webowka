@@ -4,14 +4,20 @@ import { PrismaClient } from '@prisma/client';
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
-    if (process.env.APP_DATA_MODE === 'prisma') {
+    if (this.shouldUsePrisma()) {
       await this.$connect();
     }
   }
 
   async onModuleDestroy() {
-    if (process.env.APP_DATA_MODE === 'prisma') {
+    if (this.shouldUsePrisma()) {
       await this.$disconnect();
     }
+  }
+
+  shouldUsePrisma() {
+    return ['prisma', 'postgres', 'postgresql', 'database'].includes(
+      (process.env.APP_DATA_MODE ?? '').toLowerCase()
+    );
   }
 }

@@ -85,6 +85,7 @@
 import { onMounted, reactive, ref } from 'vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 const devices = ref<Array<{ id: string; name: string }>>([]);
 const events = ref<Array<Record<string, any>>>([]);
@@ -108,8 +109,11 @@ async function acknowledge(id: string) {
   await load();
 }
 
-onMounted(async () => {
+async function refreshLiveData() {
   devices.value = await api<Array<{ id: string; name: string }>>('/devices');
   await load();
-});
+}
+
+onMounted(refreshLiveData);
+useRealtimeRefresh(['iot.alert', 'iot.status'], refreshLiveData);
 </script>

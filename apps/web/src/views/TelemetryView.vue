@@ -23,6 +23,7 @@
           <select v-model="filters.type">
             <option value="">Wszystkie</option>
             <option value="temperature">temperature</option>
+            <option value="humidity">humidity</option>
             <option value="voltage">voltage</option>
             <option value="current">current</option>
             <option value="signal">signal</option>
@@ -74,6 +75,7 @@ import type { EChartsOption } from 'echarts';
 import { computed, onMounted, reactive, ref } from 'vue';
 import VChart from 'vue-echarts';
 import { api } from '../services/api';
+import { useRealtimeRefresh } from '../services/realtime';
 
 use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, LegendComponent]);
 
@@ -136,12 +138,15 @@ async function load() {
   telemetry.value = await api<TelemetryEntry[]>(`/telemetry?${params.toString()}`);
 }
 
+async function refreshLiveData() {
+  devices.value = await api<Device[]>('/devices');
+  await load();
+}
+
 function deviceName(id: string) {
   return devices.value.find((device) => device.id === id)?.name ?? id;
 }
 
-onMounted(async () => {
-  devices.value = await api<Device[]>('/devices');
-  await load();
-});
+onMounted(refreshLiveData);
+useRealtimeRefresh(['iot.status', 'iot.telemetry'], refreshLiveData);
 </script>

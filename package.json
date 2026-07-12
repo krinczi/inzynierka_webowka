@@ -20,6 +20,7 @@
     "test": "vitest run",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:push": "prisma db push",
     "start:api": "node dist/apps/api/main.js",
     "start:worker": "node dist/apps/worker/main.js"
   },
@@ -44,12 +45,14 @@
     "cookie-parser": "^1.4.6",
     "echarts": "^6.1.0",
     "helmet": "^7.1.0",
+    "mqtt": "^5.15.2",
     "pinia": "^2.1.7",
     "primeicons": "^7.0.0",
     "primevue": "^4.0.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "socket.io": "^4.7.5",
+    "socket.io-client": "^4.8.3",
     "vue": "^3.4.31",
     "vue-echarts": "^8.0.1",
     "vue-router": "^4.4.0"

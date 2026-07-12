@@ -1,0 +1,586 @@
+import { BadRequestException, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../common/prisma/prisma.service';
+import { MockDataStore } from '../common/store/mock-data.store';
+import {
+  ConnectionStatus,
+  DeviceAccessRole,
+  DeviceConfiguration,
+  DeviceLifecycleStatus,
+  DeviceRecord,
+  DiagnosticLogRecord,
+  EventRecord,
+  EventSeverity,
+  EventStatus,
+  FirmwareIntegrityStatus,
+  JobStatus,
+  LogLevel,
+  ProvisioningStatus,
+  SystemRole,
+  TelemetryRecord
+} from '../common/types';
+import { RealtimeGateway } from '../messaging/realtime.gateway';
+import { IotIngestMessageDto } from './dto/iot-ingest-message.dto';
+
+interface ParsedTopic {
+  deviceId: string;
+  channel: string;
+}
+
+@Injectable()
+export class IotIngestService {
+  private readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
+  private readonly ingestSecret = process.env.IOT_INGEST_SECRET ?? '';
+
+  constructor(
+    private readonly store: MockDataStore,
+    private readonly realtime: RealtimeGateway,
+    @Optional() private readonly prisma?: PrismaService
+  ) {}
+
+  async ingest(dto: IotIngestMessageDto, ingestSecret?: string) {
+    this.assertAuthorized(ingestSecret);
+    const parsedTopic = this.parseTopic(dto.topic);
+    const payload = this.assertPayloadDevice(parsedTopic.deviceId, dto.payload);
+    const receivedAt =
+      this.timestampToIso(payload.ts) ?? dto.receivedAt ?? new Date().toISOString();
+
+    switch (parsedTopic.channel) {
+      case 'status':
+        return this.ingestStatus(parsedTopic.deviceId, payload, receivedAt);
+      case 'telemetry':
+        return this.ingestTelemetry(parsedTopic.deviceId, payload, receivedAt);
+      case 'alerts':
+        return this.ingestAlert(parsedTopic.deviceId, payload, receivedAt);
+      case 'diagnostics':
+        return this.ingestDiagnostic(parsedTopic.deviceId, payload, receivedAt);
+      case 'config/reported':
+        return this.ingestReportedConfig(parsedTopic.deviceId, payload, receivedAt);
+      case 'jobs/result':
+        return this.ingestJobResult(parsedTopic.deviceId, payload, receivedAt);
+      default:
+        throw new BadRequestException(`Nieobsługiwany kanał MQTT: ${parsedTopic.channel}`);
+    }
+  }
+
+  private assertAuthorized(ingestSecret?: string) {
+    if (this.ingestSecret && ingestSecret !== this.ingestSecret) {
+      throw new UnauthorizedException('Nieprawidłowy sekret ingest MQTT.');
+    }
+  }
+
+  private parseTopic(topic: string): ParsedTopic {
+    const prefixParts = this.normalizeTopic(this.topicPrefix).split('/');
+    const topicParts = this.normalizeTopic(topic).split('/');
+    const matchesPrefix = prefixParts.every((part, index) => topicParts[index] === part);
+
+    if (!matchesPrefix || topicParts.length < prefixParts.length + 2) {
+      throw new BadRequestException(`Topic nie pasuje do prefiksu ${this.topicPrefix}.`);
+    }
+
+    return {
+      deviceId: topicParts[prefixParts.length],
+      channel: topicParts.slice(prefixParts.length + 1).join('/')
+    };
+  }
+
+  private normalizeTopic(topic: string) {
+    return topic.replace(/^\/+|\/+$/g, '');
+  }
+
+  private assertPayloadDevice(
+    topicDeviceId: string,
+    payload: Record<string, unknown>
+  ): Record<string, unknown> {
+    if (payload.deviceId && payload.deviceId !== topicDeviceId) {
+      throw new BadRequestException('deviceId w payloadzie nie zgadza się z topicem MQTT.');
+    }
+
+    return {
+      ...payload,
+      deviceId: topicDeviceId
+    };
+  }
+
+  private async ingestStatus(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const state = String(payload.state ?? 'online').toLowerCase();
+    device.connectionStatus =
+      state === 'offline' ? ConnectionStatus.Offline : ConnectionStatus.Online;
+    device.status = state === 'error' ? DeviceLifecycleStatus.Error : DeviceLifecycleStatus.Active;
+    device.lastSeenAt = receivedAt;
+    device.awsIotConnected = device.connectionStatus === ConnectionStatus.Online;
+    device.updatedAt = receivedAt;
+
+    if (typeof payload.firmwareVersion === 'string' && payload.firmwareVersion.trim()) {
+      device.firmwareVersion = payload.firmwareVersion;
+    }
+
+    await this.persistDevice(device);
+    this.publishRealtime('iot.status', { deviceId, status: device.connectionStatus, receivedAt });
+    return { accepted: true, type: 'status', deviceId, status: device.connectionStatus };
+  }
+
+  private async ingestTelemetry(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const metrics = [
+      ['voltage', 'V', ['voltage', 'vbat', 'batteryVoltage']],
+      ['current', 'A', ['current', 'ampere']],
+      ['temperature', 'degC', ['temperature', 'temp']],
+      ['humidity', '%', ['humidity', 'hum']],
+      ['signal', '%', ['signal', 'rssi']]
+    ] as const;
+    const telemetryPayload = this.telemetryPayload(payload);
+    const telemetryRecords: TelemetryRecord[] = [];
+    let inserted = 0;
+
+    for (const [metric, unit, sourceKeys] of metrics) {
+      const value = this.firstNumberValue(telemetryPayload, sourceKeys);
+      if (value === null) {
+        continue;
+      }
+
+      const telemetryRecord = {
+        id: randomUUID(),
+        deviceId: device.id,
+        metric,
+        value,
+        unit,
+        recordedAt: receivedAt
+      };
+      this.store.telemetry.push(telemetryRecord);
+      telemetryRecords.push(telemetryRecord);
+      inserted += 1;
+    }
+
+    if (inserted === 0) {
+      throw new BadRequestException('Payload telemetrii nie zawiera pól liczbowych.');
+    }
+
+    device.lastSeenAt = receivedAt;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+    await this.persistTelemetry(telemetryRecords);
+    this.trimByNewest(this.store.telemetry, 5_000, 'recordedAt');
+    this.publishRealtime('iot.telemetry', { deviceId, inserted, receivedAt });
+    return { accepted: true, type: 'telemetry', deviceId, inserted };
+  }
+
+  private async ingestAlert(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const severity = this.eventSeverity(payload.severity);
+    const value = this.numberValue(payload.value);
+    const message = String(payload.message ?? 'Alert z urządzenia STM32.');
+
+    const event = {
+      id: randomUUID(),
+      deviceId: device.id,
+      severity,
+      code: String(payload.code ?? 'STM32_ALERT'),
+      message: value === null ? message : `${message} (${value})`,
+      status: EventStatus.New,
+      createdAt: receivedAt
+    };
+    this.store.events.push(event);
+
+    device.lastSeenAt = receivedAt;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+    await this.persistEvent(event);
+    this.trimByNewest(this.store.events, 2_000, 'createdAt');
+    this.publishRealtime('iot.alert', { deviceId, severity, receivedAt });
+    return { accepted: true, type: 'alert', deviceId, severity };
+  }
+
+  private async ingestDiagnostic(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const source = typeof payload.source === 'string' ? `[${payload.source}] ` : '';
+    const diagnosticLog = {
+      id: randomUUID(),
+      deviceId: device.id,
+      level: this.logLevel(payload.level),
+      message: `${source}${String(payload.message ?? 'Log diagnostyczny STM32.')}`,
+      createdAt: receivedAt
+    };
+    this.store.diagnosticLogs.push(diagnosticLog);
+
+    device.lastSeenAt = receivedAt;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+    await this.persistDiagnosticLog(diagnosticLog);
+    this.trimByNewest(this.store.diagnosticLogs, 500, 'createdAt');
+    this.publishRealtime('iot.diagnostic', { deviceId, receivedAt });
+    return { accepted: true, type: 'diagnostic', deviceId };
+  }
+
+  private async ingestReportedConfig(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    device.configuration.reported = this.mergeReportedConfig(
+      device.configuration.reported,
+      payload
+    );
+    device.lastSeenAt = receivedAt;
+    device.updatedAt = receivedAt;
+
+    await this.persistDevice(device);
+    this.publishRealtime('iot.config.reported', { deviceId, receivedAt });
+    return { accepted: true, type: 'config/reported', deviceId };
+  }
+
+  private async ingestJobResult(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const jobId = typeof payload.jobId === 'string' ? payload.jobId : device.currentJobId;
+    const job = jobId ? this.store.jobs.find((entry) => entry.id === jobId) : null;
+
+    if (job) {
+      job.status = this.jobStatus(payload.status);
+      job.progressPercent = this.numberValue(payload.progressPercent) ?? job.progressPercent;
+      job.integrityStatus = this.integrityStatus(payload.integrityStatus);
+      job.updatedAt = receivedAt;
+      this.store.jobHistory.push({
+        id: randomUUID(),
+        jobId: job.id,
+        status: job.status,
+        message: String(payload.message ?? 'Wynik joba odebrany z MQTT.'),
+        createdAt: receivedAt
+      });
+    }
+
+    device.lastSeenAt = receivedAt;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+    this.publishRealtime('iot.job.result', { deviceId, jobId, receivedAt });
+    return { accepted: true, type: 'jobs/result', deviceId, jobUpdated: Boolean(job) };
+  }
+
+  private async getOrCreateDevice(deviceId: string, payload: Record<string, unknown>) {
+    await this.store.ready();
+    const existing = this.store.devices.find((device) => device.deviceId === deviceId);
+    if (existing) {
+      return existing;
+    }
+
+    const now = new Date().toISOString();
+    const defaultConfig: DeviceConfiguration = {
+      telemetry: {
+        frequencySeconds: 30,
+        enabledMetrics: ['temperature', 'voltage', 'current', 'signal']
+      },
+      diagnostics: { logLevel: LogLevel.Info, maxMessageBytes: 512 },
+      network: { mqttKeepAliveSeconds: 60 },
+      firmware: { allowRollback: false }
+    };
+    const device: DeviceRecord = {
+      id: randomUUID(),
+      deviceId,
+      serialNumber: `AUTO-${deviceId}`,
+      name: `STM32H753 ${deviceId}`,
+      status: DeviceLifecycleStatus.Active,
+      connectionStatus: ConnectionStatus.Online,
+      lastSeenAt: now,
+      firmwareVersion:
+        typeof payload.firmwareVersion === 'string' ? payload.firmwareVersion : '0.0.0',
+      configurationVersion: 1,
+      awsThingName: `thing-${deviceId}`,
+      awsIotConnected: true,
+      debugMode: {
+        enabled: false,
+        expiresAt: null,
+        logLevel: LogLevel.Info
+      },
+      currentJobId: null,
+      provisioningStatus: ProvisioningStatus.Provisioned,
+      configuration: {
+        desired: defaultConfig,
+        reported: defaultConfig
+      },
+      createdAt: now,
+      updatedAt: now
+    };
+
+    this.store.devices.push(device);
+    const admin = this.store.users.find((user) => user.systemRole === SystemRole.SystemAdmin);
+    if (admin) {
+      this.store.assignments.push({
+        userId: admin.id,
+        deviceId: device.id,
+        role: DeviceAccessRole.Owner,
+        createdAt: now
+      });
+    }
+
+    await this.persistDevice(device);
+    return device;
+  }
+
+  private mergeReportedConfig(
+    current: DeviceConfiguration,
+    payload: Record<string, unknown>
+  ): DeviceConfiguration {
+    return {
+      ...current,
+      telemetry: {
+        ...current.telemetry,
+        frequencySeconds:
+          this.numberValue(payload.telemetryIntervalSec) ?? current.telemetry.frequencySeconds
+      },
+      diagnostics: {
+        ...current.diagnostics,
+        logLevel: this.logLevel(payload.logLevel, current.diagnostics.logLevel)
+      }
+    };
+  }
+
+  private timestampToIso(value: unknown) {
+    const timestamp = this.numberValue(value);
+    if (timestamp === null) {
+      return null;
+    }
+
+    const millis = timestamp < 10_000_000_000 ? timestamp * 1000 : timestamp;
+    const date = new Date(millis);
+    return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  }
+
+  private numberValue(value: unknown) {
+    if (typeof value === 'number') {
+      return Number.isFinite(value) ? value : null;
+    }
+
+    if (typeof value !== 'string') {
+      return null;
+    }
+
+    const normalized = value.trim().replace(',', '.');
+    const match = normalized.match(/-?\d+(?:\.\d+)?/);
+    if (!match) {
+      return null;
+    }
+
+    const parsed = Number(match[0]);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  private firstNumberValue(payload: Record<string, unknown>, keys: readonly string[]) {
+    for (const key of keys) {
+      const value = this.numberValue(payload[key]);
+      if (value !== null) {
+        return value;
+      }
+    }
+
+    return null;
+  }
+
+  private telemetryPayload(payload: Record<string, unknown>) {
+    const nestedTelemetry =
+      payload.telemetry &&
+      typeof payload.telemetry === 'object' &&
+      !Array.isArray(payload.telemetry)
+        ? (payload.telemetry as Record<string, unknown>)
+        : {};
+    const nestedMetrics =
+      payload.metrics && typeof payload.metrics === 'object' && !Array.isArray(payload.metrics)
+        ? (payload.metrics as Record<string, unknown>)
+        : {};
+
+    return {
+      ...payload,
+      ...nestedTelemetry,
+      ...nestedMetrics
+    };
+  }
+
+  private eventSeverity(value: unknown) {
+    const severity = String(value ?? '').toLowerCase();
+    if (severity === 'critical' || severity === 'error') return EventSeverity.Critical;
+    if (severity === 'alarm') return EventSeverity.Alarm;
+    if (severity === 'warning' || severity === 'warn') return EventSeverity.Warning;
+    return EventSeverity.Info;
+  }
+
+  private logLevel(value: unknown, fallback = LogLevel.Info) {
+    const level = String(value ?? '').toLowerCase();
+    if (level === 'error') return LogLevel.Error;
+    if (level === 'warn' || level === 'warning') return LogLevel.Warn;
+    if (level === 'debug') return LogLevel.Debug;
+    if (level === 'trace') return LogLevel.Trace;
+    if (level === 'info') return LogLevel.Info;
+    return fallback;
+  }
+
+  private jobStatus(value: unknown) {
+    const status = String(value ?? '').toLowerCase();
+    if (status === 'in_progress' || status === 'inprogress') return JobStatus.InProgress;
+    if (status === 'succeeded' || status === 'success') return JobStatus.Succeeded;
+    if (status === 'failed' || status === 'error') return JobStatus.Failed;
+    if (status === 'retrying') return JobStatus.Retrying;
+    return JobStatus.Queued;
+  }
+
+  private integrityStatus(value: unknown) {
+    const status = String(value ?? '').toLowerCase();
+    if (status === 'valid') return FirmwareIntegrityStatus.Valid;
+    if (status === 'invalid') return FirmwareIntegrityStatus.Invalid;
+    return FirmwareIntegrityStatus.Pending;
+  }
+
+  private trimByNewest<T extends object>(entries: T[], limit: number, dateField: keyof T) {
+    if (entries.length <= limit) {
+      return;
+    }
+
+    entries.sort((left, right) => String(right[dateField]).localeCompare(String(left[dateField])));
+    entries.splice(limit);
+  }
+
+  private async persistDevice(device: DeviceRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.device.upsert({
+      where: { id: device.id },
+      create: {
+        id: device.id,
+        deviceId: device.deviceId,
+        serialNumber: device.serialNumber,
+        name: device.name,
+        status: device.status,
+        connectionStatus: device.connectionStatus,
+        lastSeenAt: this.dateOrNull(device.lastSeenAt),
+        firmwareVersion: device.firmwareVersion,
+        configurationVersion: device.configurationVersion,
+        awsThingName: device.awsThingName,
+        awsIotConnected: device.awsIotConnected,
+        debugEnabled: device.debugMode.enabled,
+        debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
+        debugLogLevel: device.debugMode.logLevel,
+        provisioningStatus: device.provisioningStatus,
+        currentJobId: device.currentJobId,
+        createdAt: new Date(device.createdAt),
+        updatedAt: new Date(device.updatedAt)
+      },
+      update: {
+        name: device.name,
+        status: device.status,
+        connectionStatus: device.connectionStatus,
+        lastSeenAt: this.dateOrNull(device.lastSeenAt),
+        firmwareVersion: device.firmwareVersion,
+        configurationVersion: device.configurationVersion,
+        awsThingName: device.awsThingName,
+        awsIotConnected: device.awsIotConnected,
+        debugEnabled: device.debugMode.enabled,
+        debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
+        debugLogLevel: device.debugMode.logLevel,
+        provisioningStatus: device.provisioningStatus,
+        currentJobId: device.currentJobId,
+        updatedAt: new Date(device.updatedAt)
+      }
+    });
+  }
+
+  private async persistTelemetry(records: TelemetryRecord[]) {
+    if (!this.prisma?.shouldUsePrisma() || records.length === 0) {
+      return;
+    }
+
+    await this.prisma.telemetry.createMany({
+      data: records.map((record) => ({
+        id: record.id,
+        deviceId: record.deviceId,
+        metric: record.metric,
+        value: record.value,
+        unit: record.unit,
+        recordedAt: new Date(record.recordedAt)
+      })),
+      skipDuplicates: true
+    });
+  }
+
+  private async persistEvent(event: EventRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.event.upsert({
+      where: { id: event.id },
+      create: {
+        id: event.id,
+        deviceId: event.deviceId,
+        severity: event.severity,
+        code: event.code,
+        message: event.message,
+        status: event.status,
+        acknowledgedByUserId: event.acknowledgedByUserId,
+        acknowledgedAt: this.dateOrNull(event.acknowledgedAt),
+        createdAt: new Date(event.createdAt)
+      },
+      update: {
+        severity: event.severity,
+        code: event.code,
+        message: event.message,
+        status: event.status,
+        acknowledgedByUserId: event.acknowledgedByUserId,
+        acknowledgedAt: this.dateOrNull(event.acknowledgedAt)
+      }
+    });
+  }
+
+  private async persistDiagnosticLog(log: DiagnosticLogRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.diagnosticLog.upsert({
+      where: { id: log.id },
+      create: {
+        id: log.id,
+        deviceId: log.deviceId,
+        level: log.level,
+        message: log.message,
+        createdAt: new Date(log.createdAt)
+      },
+      update: {
+        level: log.level,
+        message: log.message
+      }
+    });
+  }
+
+  private dateOrNull(value: string | undefined | null) {
+    return value ? new Date(value) : null;
+  }
+
+  private publishRealtime(channel: string, payload: unknown) {
+    this.realtime.publish(channel, payload);
+  }
+}
