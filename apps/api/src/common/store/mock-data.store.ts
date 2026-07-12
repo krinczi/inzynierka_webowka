@@ -322,41 +322,34 @@ export class MockDataStore {
     }
 
     this.syncedFromPrisma = true;
-    const [
-      devices,
-      telemetry,
-      events,
-      diagnosticLogs,
-      jobs,
-      jobHistory,
-      firmware
-    ] = await Promise.all([
-      this.prisma.device.findMany(),
-      this.prisma.telemetry.findMany({
-        orderBy: { recordedAt: 'desc' },
-        take: 5_000
-      }),
-      this.prisma.event.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 2_000
-      }),
-      this.prisma.diagnosticLog.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 500
-      }),
-      this.prisma.job.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 1_000
-      }),
-      this.prisma.jobHistory.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 2_000
-      }),
-      this.prisma.firmware.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 500
-      })
-    ]);
+    const [devices, telemetry, events, diagnosticLogs, jobs, jobHistory, firmware] =
+      await Promise.all([
+        this.prisma.device.findMany(),
+        this.prisma.telemetry.findMany({
+          orderBy: { recordedAt: 'desc' },
+          take: 5_000
+        }),
+        this.prisma.event.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 2_000
+        }),
+        this.prisma.diagnosticLog.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 500
+        }),
+        this.prisma.job.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 1_000
+        }),
+        this.prisma.jobHistory.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 2_000
+        }),
+        this.prisma.firmware.findMany({
+          orderBy: { createdAt: 'desc' },
+          take: 500
+        })
+      ]);
 
     this.upsertById(
       this.devices,

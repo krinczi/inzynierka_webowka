@@ -11,8 +11,7 @@ export class AwsIotService {
   readonly iotEndpoint = process.env.AWS_IOT_ENDPOINT ?? '';
   readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
   readonly mqttClientId =
-    process.env.AWS_IOT_API_CLIENT_ID ??
-    `${process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager'}-api`;
+    process.env.AWS_IOT_API_CLIENT_ID ?? `${process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager'}-api`;
   readonly firmwareBucket = process.env.AWS_S3_FIRMWARE_BUCKET ?? '';
   readonly telemetryQueueUrl = process.env.AWS_SQS_TELEMETRY_QUEUE_URL ?? '';
 

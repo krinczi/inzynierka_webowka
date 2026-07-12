@@ -1,12 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockDataStore } from '../common/store/mock-data.store';
-import {
-  ConnectionStatus,
-  EventSeverity,
-  EventStatus,
-  LogLevel
-} from '../common/types';
+import { ConnectionStatus, EventSeverity, EventStatus, LogLevel } from '../common/types';
 import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { IotIngestService } from './iot-ingest.service';
 
