@@ -2,7 +2,13 @@ import { BadRequestException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
-import { ConnectionStatus, EventSeverity, EventStatus, LogLevel } from '../common/types';
+import {
+  CommandStatus,
+  ConnectionStatus,
+  EventSeverity,
+  EventStatus,
+  LogLevel
+} from '../common/types';
 import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { IotIngestService } from './iot-ingest.service';
 
@@ -20,7 +26,8 @@ describe('IotIngestService', () => {
       device: { upsert: vi.fn() },
       telemetry: { createMany: vi.fn() },
       event: { upsert: vi.fn() },
-      diagnosticLog: { upsert: vi.fn() }
+      diagnosticLog: { upsert: vi.fn() },
+      command: { updateMany: vi.fn() }
     } as unknown as PrismaService;
   }
 
@@ -131,7 +138,7 @@ describe('IotIngestService', () => {
 
     const device = store.devices.find((entry) => entry.deviceId === 'stm32-persisted')!;
     expect(prisma.device.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: device.id } })
+      expect.objectContaining({ where: { deviceId: device.deviceId } })
     );
     expect(prisma.telemetry.createMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -145,6 +152,35 @@ describe('IotIngestService', () => {
     expect(realtime.publish).toHaveBeenCalledWith(
       'iot.telemetry',
       expect.objectContaining({ deviceId: 'stm32-persisted', inserted: 2 })
+    );
+  });
+
+  it('reuses the database id when an MQTT device already exists', async () => {
+    const prisma = createPrismaMock();
+    vi.mocked(prisma.device.upsert).mockImplementation(async (args) => ({
+      ...args.create,
+      id: 'database-device-id',
+      serialNumber: 'DB-SERIAL-001'
+    }));
+    const { service, store } = createService(prisma);
+
+    await service.ingest({
+      topic: `${topicPrefix}/stm32-existing/telemetry`,
+      payload: { temperature: 22.5 }
+    });
+
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32-existing')!;
+    expect(device).toMatchObject({
+      id: 'database-device-id',
+      serialNumber: 'DB-SERIAL-001'
+    });
+    expect(store.assignments).toContainEqual(
+      expect.objectContaining({ deviceId: 'database-device-id' })
+    );
+    expect(prisma.telemetry.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: [expect.objectContaining({ deviceId: 'database-device-id' })]
+      })
     );
   });
 
@@ -232,6 +268,58 @@ describe('IotIngestService', () => {
       expect.objectContaining({
         deviceId: 'stm32-diagnostic'
       })
+    );
+  });
+
+  it('correlates cmd/result with the command sent by the application', async () => {
+    const prisma = createPrismaMock();
+    const { service, store, realtime } = createService(prisma);
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const user = store.users[0];
+
+    store.commands.push({
+      id: 'command-record-1',
+      commandId: 'cmd-test-result-1',
+      deviceId: device.id,
+      type: 'set_led',
+      value: true,
+      topic: `${topicPrefix}/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: user.id,
+      requestedAt: '2026-07-15T10:00:00.000Z'
+    });
+
+    const result = await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/cmd/result`,
+      payload: {
+        deviceId: device.deviceId,
+        commandId: 'cmd-test-result-1',
+        status: 'ACKED',
+        message: 'LED switched on'
+      },
+      receivedAt: '2026-07-15T10:00:01.000Z'
+    });
+
+    expect(result).toMatchObject({
+      accepted: true,
+      type: 'cmd/result',
+      commandId: 'cmd-test-result-1',
+      status: CommandStatus.Acked,
+      commandUpdated: true
+    });
+    expect(store.commands[0]).toMatchObject({
+      status: CommandStatus.Acked,
+      resultMessage: 'LED switched on',
+      executedAt: '2026-07-15T10:00:01.000Z'
+    });
+    expect(store.events).toContainEqual(
+      expect.objectContaining({ code: 'COMMAND_ACKED', deviceId: device.id })
+    );
+    expect(realtime.publish).toHaveBeenCalledWith(
+      'iot.command.result',
+      expect.objectContaining({ commandId: 'cmd-test-result-1', status: CommandStatus.Acked })
     );
   });
 

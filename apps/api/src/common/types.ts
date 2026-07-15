@@ -42,6 +42,12 @@ export enum EventStatus {
   Resolved = 'RESOLVED'
 }
 
+export enum CommandStatus {
+  Sent = 'SENT',
+  Acked = 'ACKED',
+  Failed = 'FAILED'
+}
+
 export enum LogLevel {
   Error = 'ERROR',
   Warn = 'WARN',
@@ -177,6 +183,9 @@ export interface CommandRecord {
   value: unknown;
   topic: string;
   sentToAws: boolean;
+  status: CommandStatus;
+  resultMessage?: string;
+  executedAt?: string;
   requestedByUserId: string;
   requestedAt: string;
 }

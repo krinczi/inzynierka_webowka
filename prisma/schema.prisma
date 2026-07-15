@@ -179,6 +179,9 @@ model Command {
   value             Json?
   topic             String
   sentToAws         Boolean  @default(false)
+  status            String   @default("SENT")
+  resultMessage     String?
+  executedAt        DateTime?
   requestedByUserId String
   requestedAt       DateTime @default(now())
 

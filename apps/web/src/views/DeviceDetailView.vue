@@ -67,6 +67,26 @@
         {{ commandResult }}
       </p>
       <p v-if="commandError" class="error-box">{{ commandError }}</p>
+      <table v-if="device.recentCommands?.length" class="data-table">
+        <thead>
+          <tr>
+            <th>Command ID</th>
+            <th>Typ</th>
+            <th>Status</th>
+            <th>Wynik</th>
+            <th>Czas wykonania</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="command in device.recentCommands" :key="command.id">
+            <td>{{ command.commandId }}</td>
+            <td>{{ command.type }}</td>
+            <td><StatusBadge :label="command.status" /></td>
+            <td>{{ command.resultMessage ?? 'Oczekiwanie na STM32' }}</td>
+            <td>{{ command.executedAt ? new Date(command.executedAt).toLocaleString() : '—' }}</td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
     <div class="two-column">
@@ -159,7 +179,14 @@ async function loadDevice() {
 
 onMounted(loadDevice);
 useRealtimeRefresh(
-  ['iot.status', 'iot.telemetry', 'iot.alert', 'iot.diagnostic', 'iot.config.reported'],
+  [
+    'iot.status',
+    'iot.telemetry',
+    'iot.alert',
+    'iot.diagnostic',
+    'iot.command.result',
+    'iot.config.reported'
+  ],
   loadDevice
 );
 

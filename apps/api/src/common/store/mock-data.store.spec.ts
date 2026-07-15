@@ -50,6 +50,7 @@ describe('MockDataStore', () => {
       telemetry: { findMany: telemetryFindMany },
       event: { findMany: vi.fn().mockResolvedValue([]) },
       diagnosticLog: { findMany: vi.fn().mockResolvedValue([]) },
+      command: { findMany: vi.fn().mockResolvedValue([]) },
       job: { findMany: vi.fn().mockResolvedValue([]) },
       jobHistory: { findMany: vi.fn().mockResolvedValue([]) },
       firmware: { findMany: vi.fn().mockResolvedValue([]) }

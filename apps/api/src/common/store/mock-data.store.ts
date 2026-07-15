@@ -6,6 +6,7 @@ import {
   ConfigurationHistoryRecord,
   ConnectionStatus,
   CommandRecord,
+  CommandStatus,
   DeviceAccessRole,
   DeviceAssignmentRecord,
   DeviceConfiguration,
@@ -322,7 +323,7 @@ export class MockDataStore {
     }
 
     this.syncedFromPrisma = true;
-    const [devices, telemetry, events, diagnosticLogs, jobs, jobHistory, firmware] =
+    const [devices, telemetry, events, diagnosticLogs, commands, jobs, jobHistory, firmware] =
       await Promise.all([
         this.prisma.device.findMany(),
         this.prisma.telemetry.findMany({
@@ -336,6 +337,10 @@ export class MockDataStore {
         this.prisma.diagnosticLog.findMany({
           orderBy: { createdAt: 'desc' },
           take: 500
+        }),
+        this.prisma.command.findMany({
+          orderBy: { requestedAt: 'desc' },
+          take: 1_000
         }),
         this.prisma.job.findMany({
           orderBy: { createdAt: 'desc' },
@@ -431,6 +436,23 @@ export class MockDataStore {
         level: log.level as LogLevel,
         message: log.message,
         createdAt: log.createdAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.commands,
+      commands.map((command) => ({
+        id: command.id,
+        commandId: command.commandId,
+        deviceId: command.deviceId,
+        type: command.type,
+        value: command.value,
+        topic: command.topic,
+        sentToAws: command.sentToAws,
+        status: command.status as CommandStatus,
+        resultMessage: command.resultMessage ?? undefined,
+        executedAt: this.isoOrUndefined(command.executedAt),
+        requestedByUserId: command.requestedByUserId,
+        requestedAt: command.requestedAt.toISOString()
       }))
     );
     this.upsertById(

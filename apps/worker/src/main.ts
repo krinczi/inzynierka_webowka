@@ -22,6 +22,7 @@ const subscriptions = [
   `${topicPrefix}/+/telemetry`,
   `${topicPrefix}/+/alerts`,
   `${topicPrefix}/+/diagnostics`,
+  `${topicPrefix}/+/cmd/result`,
   `${topicPrefix}/+/config/reported`,
   `${topicPrefix}/+/jobs/result`
 ];

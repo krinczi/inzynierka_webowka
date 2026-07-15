@@ -83,7 +83,8 @@ describe('DevicesService', () => {
         deviceId: device.id,
         type: 'set_led',
         value: true,
-        sentToAws: true
+        sentToAws: true,
+        status: 'SENT'
       })
     ]);
     expect(store.events).toContainEqual(

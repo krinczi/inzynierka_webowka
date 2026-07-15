@@ -1,10 +1,17 @@
-import { ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  Optional
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import {
   CommandRecord,
+  CommandStatus,
   ConnectionStatus,
   DeviceAccessRole,
   DeviceLifecycleStatus,
@@ -64,12 +71,28 @@ export class DevicesService {
       recentEvents: this.store.events
         .filter((event) => event.deviceId === id)
         .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+        .slice(0, 8),
+      recentCommands: this.store.commands
+        .filter((command) => command.deviceId === id)
+        .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt))
         .slice(0, 8)
     };
   }
 
   async create(dto: CreateDeviceDto, user: SessionUser) {
     await this.store.ready();
+    const duplicate = this.store.devices.find(
+      (device) => device.deviceId === dto.deviceId || device.serialNumber === dto.serialNumber
+    );
+
+    if (duplicate) {
+      throw new ConflictException(
+        duplicate.deviceId === dto.deviceId
+          ? `Urządzenie ${dto.deviceId} już istnieje.`
+          : `Numer seryjny ${dto.serialNumber} jest już przypisany do urządzenia.`
+      );
+    }
+
     const now = new Date().toISOString();
     const device: DeviceRecord = {
       id: randomUUID(),
@@ -108,8 +131,16 @@ export class DevicesService {
       updatedAt: now
     };
 
+    try {
+      await this.persistDevice(device);
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException('Urządzenie o podanym ID lub numerze seryjnym już istnieje.');
+      }
+      throw error;
+    }
+
     this.store.devices.push(device);
-    await this.persistDevice(device);
     this.store.assignments.push({
       userId: user.sub,
       deviceId: device.id,
@@ -171,6 +202,7 @@ export class DevicesService {
       value: payload.value,
       topic: publishResult.topic,
       sentToAws: publishResult.sentToAws,
+      status: CommandStatus.Sent,
       requestedByUserId: user.sub,
       requestedAt: now.toISOString()
     };
@@ -191,6 +223,7 @@ export class DevicesService {
     return {
       commandId,
       deviceId: device.deviceId,
+      status: commandRecord.status,
       ...publishResult
     };
   }
@@ -307,6 +340,15 @@ export class DevicesService {
     });
   }
 
+  private isUniqueConstraintError(error: unknown) {
+    return (
+      typeof error === 'object' &&
+      error !== null &&
+      'code' in error &&
+      (error as { code?: unknown }).code === 'P2002'
+    );
+  }
+
   private async persistCommand(command: CommandRecord) {
     if (!this.prisma?.shouldUsePrisma()) {
       return;
@@ -329,6 +371,9 @@ export class DevicesService {
         value,
         topic: command.topic,
         sentToAws: command.sentToAws,
+        status: command.status,
+        resultMessage: command.resultMessage,
+        executedAt: this.dateOrNull(command.executedAt ?? null),
         requestedByUserId: command.requestedByUserId,
         requestedAt: new Date(command.requestedAt)
       },
@@ -337,6 +382,9 @@ export class DevicesService {
         value,
         topic: command.topic,
         sentToAws: command.sentToAws,
+        status: command.status,
+        resultMessage: command.resultMessage,
+        executedAt: this.dateOrNull(command.executedAt ?? null),
         requestedByUserId: command.requestedByUserId,
         requestedAt: new Date(command.requestedAt)
       }

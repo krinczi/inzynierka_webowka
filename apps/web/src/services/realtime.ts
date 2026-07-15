@@ -6,6 +6,7 @@ export type RealtimeChannel =
   | 'iot.telemetry'
   | 'iot.alert'
   | 'iot.diagnostic'
+  | 'iot.command.result'
   | 'iot.config.reported'
   | 'iot.job.result';
 

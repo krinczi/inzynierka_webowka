@@ -4,6 +4,8 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import {
   ConnectionStatus,
+  CommandRecord,
+  CommandStatus,
   DeviceAccessRole,
   DeviceConfiguration,
   DeviceLifecycleStatus,
@@ -54,6 +56,8 @@ export class IotIngestService {
         return this.ingestAlert(parsedTopic.deviceId, payload, receivedAt);
       case 'diagnostics':
         return this.ingestDiagnostic(parsedTopic.deviceId, payload, receivedAt);
+      case 'cmd/result':
+        return this.ingestCommandResult(parsedTopic.deviceId, payload, receivedAt);
       case 'config/reported':
         return this.ingestReportedConfig(parsedTopic.deviceId, payload, receivedAt);
       case 'jobs/result':
@@ -231,6 +235,78 @@ export class IotIngestService {
     this.trimByNewest(this.store.diagnosticLogs, 500, 'createdAt');
     this.publishRealtime('iot.diagnostic', { deviceId, receivedAt });
     return { accepted: true, type: 'diagnostic', deviceId };
+  }
+
+  private async ingestCommandResult(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const commandId = typeof payload.commandId === 'string' ? payload.commandId.trim() : '';
+    const rawStatus = String(payload.status ?? '').toUpperCase();
+
+    if (!commandId) {
+      throw new BadRequestException('Wynik komendy nie zawiera commandId.');
+    }
+
+    if (rawStatus !== CommandStatus.Acked && rawStatus !== CommandStatus.Failed) {
+      throw new BadRequestException('Status wyniku komendy musi mieć wartość ACKED albo FAILED.');
+    }
+
+    const status = rawStatus as CommandStatus;
+    const message = String(
+      payload.message ??
+        (status === CommandStatus.Acked
+          ? 'Komenda wykonana przez STM32.'
+          : 'Komenda odrzucona przez STM32.')
+    );
+    const executedAt = this.timestampToIso(payload.executedAt) ?? receivedAt;
+    const command = this.store.commands.find(
+      (entry) => entry.commandId === commandId && entry.deviceId === device.id
+    );
+
+    if (command) {
+      command.status = status;
+      command.resultMessage = message;
+      command.executedAt = executedAt;
+      await this.persistCommandResult(command);
+
+      const event: EventRecord = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity: status === CommandStatus.Acked ? EventSeverity.Info : EventSeverity.Warning,
+        code: status === CommandStatus.Acked ? 'COMMAND_ACKED' : 'COMMAND_FAILED',
+        message: `${command.type}: ${message}`,
+        status: EventStatus.New,
+        createdAt: receivedAt
+      };
+      this.store.events.push(event);
+      await this.persistEvent(event);
+      this.trimByNewest(this.store.events, 2_000, 'createdAt');
+    }
+
+    device.lastSeenAt = receivedAt;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+    this.publishRealtime('iot.command.result', {
+      deviceId,
+      commandId,
+      status,
+      commandUpdated: Boolean(command),
+      receivedAt
+    });
+
+    return {
+      accepted: true,
+      type: 'cmd/result',
+      deviceId,
+      commandId,
+      status,
+      commandUpdated: Boolean(command)
+    };
   }
 
   private async ingestReportedConfig(
@@ -467,8 +543,8 @@ export class IotIngestService {
       return;
     }
 
-    await this.prisma.device.upsert({
-      where: { id: device.id },
+    const persisted = await this.prisma.device.upsert({
+      where: { deviceId: device.deviceId },
       create: {
         id: device.id,
         deviceId: device.deviceId,
@@ -506,6 +582,38 @@ export class IotIngestService {
         updatedAt: new Date(device.updatedAt)
       }
     });
+
+    /* The database may already contain a device discovered during an earlier
+     * application run. Keep all in-memory relations on the database id rather
+     * than creating a second row with the same public deviceId. */
+    if (persisted?.id && persisted.id !== device.id) {
+      const previousId = device.id;
+      this.rebindDeviceReferences(previousId, persisted.id);
+      device.id = persisted.id;
+      device.serialNumber = persisted.serialNumber;
+      device.createdAt = persisted.createdAt.toISOString();
+    }
+  }
+
+  private rebindDeviceReferences(previousId: string, persistedId: string) {
+    const collections: Array<Array<{ deviceId: string }>> = [
+      this.store.assignments,
+      this.store.telemetry,
+      this.store.events,
+      this.store.diagnosticLogs,
+      this.store.commands,
+      this.store.configurationHistory,
+      this.store.provisioningTokens,
+      this.store.jobs
+    ];
+
+    for (const collection of collections) {
+      for (const record of collection) {
+        if (record.deviceId === previousId) {
+          record.deviceId = persistedId;
+        }
+      }
+    }
   }
 
   private async persistTelemetry(records: TelemetryRecord[]) {
@@ -551,6 +659,26 @@ export class IotIngestService {
         status: event.status,
         acknowledgedByUserId: event.acknowledgedByUserId,
         acknowledgedAt: this.dateOrNull(event.acknowledgedAt)
+      }
+    });
+  }
+
+  private async persistCommandResult(command: CommandRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    const prisma = this.prisma as PrismaService & {
+      command: {
+        updateMany: (args: unknown) => Promise<unknown>;
+      };
+    };
+    await prisma.command.updateMany({
+      where: { commandId: command.commandId, deviceId: command.deviceId },
+      data: {
+        status: command.status,
+        resultMessage: command.resultMessage,
+        executedAt: command.executedAt ? new Date(command.executedAt) : null
       }
     });
   }
