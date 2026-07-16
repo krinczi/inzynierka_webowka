@@ -3,9 +3,9 @@
     <div class="panel">
       <div class="panel-header">
         <h2>Konfiguracja urządzenia</h2>
-        <button class="primary-button" type="button" @click="save">
+        <button class="primary-button" type="button" :disabled="saving" @click="save">
           <i class="pi pi-save" />
-          Zapisz
+          {{ saving ? 'Zapisywanie...' : 'Zapisz' }}
         </button>
       </div>
       <div class="form-row">
@@ -18,8 +18,21 @@
           </select>
         </label>
         <span v-if="configuration" class="metric-chip">v{{ configuration.version }}</span>
-        <span v-if="configuration?.shadowSync" class="metric-chip">Device Shadow</span>
+        <span v-if="configuration?.shadowSync" class="metric-chip">AWS IoT MQTT</span>
+        <StatusBadge v-if="configuration?.sync" :label="configuration.sync.status" />
       </div>
+      <div v-if="configuration?.sync" class="form-row">
+        <span class="metric-chip">
+          żądana v{{ configuration.sync.requestVersion }} / zastosowana v{{
+            configuration.sync.reportedVersion
+          }}
+        </span>
+        <span v-if="configuration.sync.message" class="muted">
+          {{ configuration.sync.message }}
+        </span>
+      </div>
+      <p v-if="saveMessage" class="metric-chip">{{ saveMessage }}</p>
+      <p v-if="saveError" class="status-badge status-danger">{{ saveError }}</p>
     </div>
 
     <div class="two-column">
@@ -110,6 +123,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
@@ -117,6 +131,9 @@ const devices = ref<Array<{ id: string; name: string }>>([]);
 const selectedDeviceId = ref('');
 const configuration = ref<Record<string, any> | null>(null);
 const history = ref<Array<Record<string, any>>>([]);
+const saving = ref(false);
+const saveMessage = ref('');
+const saveError = ref('');
 const form = reactive({
   telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] as string[] },
   diagnostics: { logLevel: 'INFO', maxMessageBytes: 512 },
@@ -150,14 +167,27 @@ async function load() {
 
 async function save() {
   if (!selectedDeviceId.value) return;
-  configuration.value = await api<Record<string, any>>(
-    `/configuration/devices/${selectedDeviceId.value}`,
-    {
-      method: 'PUT',
-      body: JSON.stringify(form)
-    }
-  );
-  await load();
+  saving.value = true;
+  saveMessage.value = '';
+  saveError.value = '';
+  try {
+    configuration.value = await api<Record<string, any>>(
+      `/configuration/devices/${selectedDeviceId.value}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(form)
+      }
+    );
+    saveMessage.value = configuration.value.delivery?.sentToAws
+      ? 'Konfiguracja wysłana. Oczekiwanie na potwierdzenie STM32.'
+      : 'Konfiguracja zapisana lokalnie. AWS IoT nie jest skonfigurowany.';
+    await load();
+  } catch (error) {
+    saveError.value =
+      error instanceof Error ? error.message : 'Nie udało się zapisać konfiguracji.';
+  } finally {
+    saving.value = false;
+  }
 }
 
 watch(selectedDeviceId, load);

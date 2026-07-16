@@ -98,6 +98,13 @@ model Device {
   lastSeenAt           DateTime?
   firmwareVersion      String                @default("0.0.0")
   configurationVersion Int                   @default(1)
+  configurationDesired Json                  @default("{}")
+  configurationReported Json                 @default("{}")
+  configurationRequestVersion Int            @default(0)
+  configurationReportedVersion Int           @default(0)
+  configurationSyncStatus String             @default("PENDING")
+  configurationSyncMessage String?
+  configurationReportedAt DateTime?
   awsThingName         String?
   awsIotConnected      Boolean               @default(false)
   debugEnabled         Boolean               @default(false)

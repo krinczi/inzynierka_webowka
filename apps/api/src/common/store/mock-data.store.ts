@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ConfigurationHistoryRecord,
+  ConfigurationSyncStatus,
   ConnectionStatus,
   CommandRecord,
   CommandStatus,
@@ -124,6 +125,13 @@ export class MockDataStore {
           desired: defaultConfig,
           reported: defaultConfig
         },
+        configurationSync: {
+          status: ConfigurationSyncStatus.Applied,
+          requestVersion: 7,
+          reportedVersion: 7,
+          message: 'Konfiguracja zsynchronizowana.',
+          reportedAt: iso(2)
+        },
         createdAt: iso(10080),
         updatedAt: iso(2)
       },
@@ -153,6 +161,13 @@ export class MockDataStore {
             diagnostics: { ...defaultConfig.diagnostics, logLevel: LogLevel.Debug }
           },
           reported: defaultConfig
+        },
+        configurationSync: {
+          status: ConfigurationSyncStatus.Pending,
+          requestVersion: 5,
+          reportedVersion: 4,
+          message: 'Oczekiwanie na potwierdzenie urządzenia.',
+          reportedAt: iso(30)
         },
         createdAt: iso(9000),
         updatedAt: iso(30)
@@ -378,8 +393,15 @@ export class MockDataStore {
         currentJobId: device.currentJobId,
         provisioningStatus: device.provisioningStatus as ProvisioningStatus,
         configuration: {
-          desired: this.defaultConfiguration(),
-          reported: this.defaultConfiguration()
+          desired: this.configurationFromValue(device.configurationDesired),
+          reported: this.configurationFromValue(device.configurationReported)
+        },
+        configurationSync: {
+          status: this.configurationSyncStatus(device.configurationSyncStatus),
+          requestVersion: device.configurationRequestVersion ?? device.configurationVersion,
+          reportedVersion: device.configurationReportedVersion ?? 0,
+          message: device.configurationSyncMessage ?? null,
+          reportedAt: this.isoOrNull(device.configurationReportedAt)
         },
         createdAt: device.createdAt.toISOString(),
         updatedAt: device.updatedAt.toISOString()
@@ -514,6 +536,55 @@ export class MockDataStore {
         allowRollback: false
       }
     };
+  }
+
+  private configurationFromValue(value: unknown): DeviceConfiguration {
+    const fallback = this.defaultConfiguration();
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      return fallback;
+    }
+
+    const candidate = value as Partial<DeviceConfiguration>;
+    return {
+      telemetry: {
+        frequencySeconds:
+          typeof candidate.telemetry?.frequencySeconds === 'number'
+            ? candidate.telemetry.frequencySeconds
+            : fallback.telemetry.frequencySeconds,
+        enabledMetrics:
+          Array.isArray(candidate.telemetry?.enabledMetrics) &&
+          candidate.telemetry.enabledMetrics.every((entry) => typeof entry === 'string')
+            ? candidate.telemetry.enabledMetrics
+            : fallback.telemetry.enabledMetrics
+      },
+      diagnostics: {
+        logLevel: Object.values(LogLevel).includes(candidate.diagnostics?.logLevel as LogLevel)
+          ? (candidate.diagnostics?.logLevel as LogLevel)
+          : fallback.diagnostics.logLevel,
+        maxMessageBytes:
+          typeof candidate.diagnostics?.maxMessageBytes === 'number'
+            ? candidate.diagnostics.maxMessageBytes
+            : fallback.diagnostics.maxMessageBytes
+      },
+      network: {
+        mqttKeepAliveSeconds:
+          typeof candidate.network?.mqttKeepAliveSeconds === 'number'
+            ? candidate.network.mqttKeepAliveSeconds
+            : fallback.network.mqttKeepAliveSeconds
+      },
+      firmware: {
+        allowRollback:
+          typeof candidate.firmware?.allowRollback === 'boolean'
+            ? candidate.firmware.allowRollback
+            : fallback.firmware.allowRollback
+      }
+    };
+  }
+
+  private configurationSyncStatus(value: unknown): ConfigurationSyncStatus {
+    if (value === ConfigurationSyncStatus.Applied) return ConfigurationSyncStatus.Applied;
+    if (value === ConfigurationSyncStatus.Rejected) return ConfigurationSyncStatus.Rejected;
+    return ConfigurationSyncStatus.Pending;
   }
 
   private isoOrNull(value: Date | null) {

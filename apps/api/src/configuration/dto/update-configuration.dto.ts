@@ -1,7 +1,11 @@
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -11,6 +15,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { LogLevel } from '../../common/types';
+import { SUPPORTED_TELEMETRY_METRICS } from '../configuration.contract';
 
 class TelemetryConfigurationDto {
   @IsInt()
@@ -19,7 +24,11 @@ class TelemetryConfigurationDto {
   frequencySeconds!: number;
 
   @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(SUPPORTED_TELEMETRY_METRICS.length)
+  @ArrayUnique()
   @IsString({ each: true })
+  @IsIn(SUPPORTED_TELEMETRY_METRICS, { each: true })
   enabledMetrics!: string[];
 }
 

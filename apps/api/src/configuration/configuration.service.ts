@@ -1,9 +1,16 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AwsIotService } from '../aws/aws-iot.service';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
-import { DeviceAccessRole, DeviceConfiguration, SessionUser } from '../common/types';
+import {
+  ConfigurationSyncStatus,
+  DeviceAccessRole,
+  DeviceConfiguration,
+  SessionUser
+} from '../common/types';
 import { DevicesService } from '../devices/devices.service';
+import { buildDesiredConfigurationMessage } from './configuration.contract';
 import { UpdateConfigurationDto } from './dto/update-configuration.dto';
 
 @Injectable()
@@ -11,7 +18,8 @@ export class ConfigurationService {
   constructor(
     private readonly store: MockDataStore,
     private readonly devicesService: DevicesService,
-    private readonly awsIotService: AwsIotService
+    private readonly awsIotService: AwsIotService,
+    @Optional() private readonly prisma?: PrismaService
   ) {}
 
   async get(deviceId: string, user: SessionUser) {
@@ -20,6 +28,7 @@ export class ConfigurationService {
       version: device.configurationVersion,
       desired: device.configuration.desired,
       reported: device.configuration.reported,
+      sync: device.configurationSync,
       shadowSync: this.awsIotService.isConfigured().iotEndpointConfigured
     };
   }
@@ -48,24 +57,65 @@ export class ConfigurationService {
       throw new BadRequestException('Co najmniej jeden parametr telemetrii musi być włączony.');
     }
 
-    device.configuration.desired = desired;
-    device.configurationVersion += 1;
-    device.updatedAt = new Date().toISOString();
-    this.store.configurationHistory.push({
+    const nextVersion = device.configurationVersion + 1;
+    const desiredMessage = buildDesiredConfigurationMessage(device.deviceId, nextVersion, desired);
+    const delivery = await this.awsIotService.updateDeviceShadow(device.deviceId, desiredMessage);
+    const changedAt = new Date().toISOString();
+    const historyEntry = {
       id: randomUUID(),
       deviceId,
-      version: device.configurationVersion,
+      version: nextVersion,
       desired,
       changedByUserId: user.sub,
-      createdAt: device.updatedAt
-    });
+      createdAt: changedAt
+    };
 
-    await this.awsIotService.updateDeviceShadow(device.deviceId, desired);
+    device.configuration.desired = desired;
+    device.configurationVersion = nextVersion;
+    device.configurationSync = {
+      ...device.configurationSync,
+      status: ConfigurationSyncStatus.Pending,
+      requestVersion: nextVersion,
+      message: delivery.sentToAws
+        ? 'Konfiguracja wysłana; oczekiwanie na odpowiedź urządzenia.'
+        : 'Konfiguracja zapisana lokalnie; transport AWS IoT nie jest skonfigurowany.',
+      reportedAt: null
+    };
+    device.updatedAt = changedAt;
+    this.store.configurationHistory.push(historyEntry);
+    await this.persistConfiguration(device);
 
     return {
       version: device.configurationVersion,
       desired,
-      reported: device.configuration.reported
+      reported: device.configuration.reported,
+      sync: device.configurationSync,
+      delivery
     };
+  }
+
+  private async persistConfiguration(
+    device: Awaited<ReturnType<DevicesService['getAuthorizedDevice']>>
+  ) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.device.update({
+      where: { id: device.id },
+      data: {
+        configurationVersion: device.configurationVersion,
+        configurationDesired: JSON.parse(JSON.stringify(device.configuration.desired)),
+        configurationReported: JSON.parse(JSON.stringify(device.configuration.reported)),
+        configurationRequestVersion: device.configurationSync.requestVersion,
+        configurationReportedVersion: device.configurationSync.reportedVersion,
+        configurationSyncStatus: device.configurationSync.status,
+        configurationSyncMessage: device.configurationSync.message,
+        configurationReportedAt: device.configurationSync.reportedAt
+          ? new Date(device.configurationSync.reportedAt)
+          : null,
+        updatedAt: new Date(device.updatedAt)
+      }
+    });
   }
 }

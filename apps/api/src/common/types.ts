@@ -70,6 +70,12 @@ export enum FirmwareIntegrityStatus {
   Invalid = 'INVALID'
 }
 
+export enum ConfigurationSyncStatus {
+  Pending = 'PENDING',
+  Applied = 'APPLIED',
+  Rejected = 'REJECTED'
+}
+
 export interface SessionUser {
   sub: string;
   email: string;
@@ -103,6 +109,14 @@ export interface DeviceConfiguration {
   };
 }
 
+export interface DeviceConfigurationSync {
+  status: ConfigurationSyncStatus;
+  requestVersion: number;
+  reportedVersion: number;
+  message: string | null;
+  reportedAt: string | null;
+}
+
 export interface DeviceRecord {
   id: string;
   deviceId: string;
@@ -126,6 +140,7 @@ export interface DeviceRecord {
     desired: DeviceConfiguration;
     reported: DeviceConfiguration;
   };
+  configurationSync: DeviceConfigurationSync;
   createdAt: string;
   updatedAt: string;
 }

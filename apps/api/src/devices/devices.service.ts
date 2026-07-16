@@ -12,6 +12,7 @@ import { MockDataStore } from '../common/store/mock-data.store';
 import {
   CommandRecord,
   CommandStatus,
+  ConfigurationSyncStatus,
   ConnectionStatus,
   DeviceAccessRole,
   DeviceLifecycleStatus,
@@ -126,6 +127,13 @@ export class DevicesService {
           network: { mqttKeepAliveSeconds: 60 },
           firmware: { allowRollback: false }
         }
+      },
+      configurationSync: {
+        status: ConfigurationSyncStatus.Pending,
+        requestVersion: 1,
+        reportedVersion: 0,
+        message: 'Urządzenie nie potwierdziło jeszcze konfiguracji.',
+        reportedAt: null
       },
       createdAt: now,
       updatedAt: now
@@ -309,6 +317,13 @@ export class DevicesService {
         lastSeenAt: this.dateOrNull(device.lastSeenAt),
         firmwareVersion: device.firmwareVersion,
         configurationVersion: device.configurationVersion,
+        configurationDesired: JSON.parse(JSON.stringify(device.configuration.desired)),
+        configurationReported: JSON.parse(JSON.stringify(device.configuration.reported)),
+        configurationRequestVersion: device.configurationSync.requestVersion,
+        configurationReportedVersion: device.configurationSync.reportedVersion,
+        configurationSyncStatus: device.configurationSync.status,
+        configurationSyncMessage: device.configurationSync.message,
+        configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         debugEnabled: device.debugMode.enabled,
@@ -328,6 +343,13 @@ export class DevicesService {
         lastSeenAt: this.dateOrNull(device.lastSeenAt),
         firmwareVersion: device.firmwareVersion,
         configurationVersion: device.configurationVersion,
+        configurationDesired: JSON.parse(JSON.stringify(device.configuration.desired)),
+        configurationReported: JSON.parse(JSON.stringify(device.configuration.reported)),
+        configurationRequestVersion: device.configurationSync.requestVersion,
+        configurationReportedVersion: device.configurationSync.reportedVersion,
+        configurationSyncStatus: device.configurationSync.status,
+        configurationSyncMessage: device.configurationSync.message,
+        configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         debugEnabled: device.debugMode.enabled,

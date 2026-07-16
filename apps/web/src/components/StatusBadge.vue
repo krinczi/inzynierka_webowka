@@ -14,7 +14,9 @@ const props = defineProps<{
 
 const toneClass = computed(() => {
   const value = props.label.toUpperCase();
-  if (['ONLINE', 'ACTIVE', 'SUCCEEDED', 'PROVISIONED', 'RESOLVED', 'VALID'].includes(value)) {
+  if (
+    ['ONLINE', 'ACTIVE', 'SUCCEEDED', 'PROVISIONED', 'RESOLVED', 'VALID', 'APPLIED'].includes(value)
+  ) {
     return 'status-good';
   }
   if (['OFFLINE', 'INACTIVE', 'QUEUED', 'IN_PROGRESS', 'PENDING', 'ACKNOWLEDGED'].includes(value)) {

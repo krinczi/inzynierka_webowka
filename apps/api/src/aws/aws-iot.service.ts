@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { IoTClient } from '@aws-sdk/client-iot';
 import { S3Client } from '@aws-sdk/client-s3';
 import { SQSClient } from '@aws-sdk/client-sqs';
@@ -20,6 +20,14 @@ export class AwsIotService {
   readonly sqs = new SQSClient({ region: this.region });
   private mqttClient: MqttClient | null = null;
   private mqttConnection: Promise<MqttClient> | null = null;
+  private readonly mqttConnectTimeoutMs = this.positiveTimeout(
+    process.env.AWS_IOT_CONNECT_TIMEOUT_MS,
+    10_000
+  );
+  private readonly mqttPublishTimeoutMs = this.positiveTimeout(
+    process.env.AWS_IOT_PUBLISH_TIMEOUT_MS,
+    10_000
+  );
 
   isConfigured() {
     return {
@@ -33,7 +41,7 @@ export class AwsIotService {
   }
 
   async updateDeviceShadow(deviceId: string, desiredState: unknown) {
-    return this.publishDeviceMessage(deviceId, 'config/desired', desiredState);
+    return this.publishDeviceMessage(deviceId, 'config/desired', desiredState, true);
   }
 
   async createIotJob(deviceId: string, document: unknown) {
@@ -44,7 +52,7 @@ export class AwsIotService {
     return this.publishDeviceMessage(deviceId, 'cmd', command);
   }
 
-  async publishDeviceMessage(deviceId: string, channel: string, payload: unknown) {
+  async publishDeviceMessage(deviceId: string, channel: string, payload: unknown, retain = false) {
     const topic = this.topicFor(deviceId, channel);
 
     if (!this.iotEndpoint) {
@@ -55,9 +63,17 @@ export class AwsIotService {
       };
     }
 
-    const client = await this.getMqttClient();
-    await this.publishMqtt(client, topic, payload);
-    console.log('AWS IoT MQTT message published', { topic });
+    try {
+      const client = await this.getMqttClient();
+      await this.publishMqtt(client, topic, payload, retain);
+      console.log('AWS IoT MQTT message published', { topic });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT MQTT publish failed', { topic, reason });
+      throw new ServiceUnavailableException(
+        'AWS IoT MQTT is temporarily unavailable. The configuration was not confirmed by the broker.'
+      );
+    }
 
     return {
       sentToAws: true,
@@ -79,35 +95,66 @@ export class AwsIotService {
       return this.mqttConnection;
     }
 
-    this.mqttConnection = new Promise((resolve, reject) => {
+    const connection = new Promise<MqttClient>((resolve, reject) => {
       const client = connect(`mqtts://${this.iotEndpoint}:8883`, this.mqttOptions());
+      let settled = false;
+
+      const cleanupInitialListeners = () => {
+        clearTimeout(connectTimer);
+        client.off('connect', onConnect);
+        client.off('error', onInitialError);
+        client.off('close', onInitialClose);
+      };
+
+      const rejectConnection = (error: Error) => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        cleanupInitialListeners();
+        this.mqttConnection = null;
+        client.end(true);
+        reject(error);
+      };
 
       const onConnect = () => {
-        cleanup();
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        cleanupInitialListeners();
         this.mqttClient = client;
+        this.mqttConnection = null;
         console.log(`AWS IoT MQTT publisher connected as ${this.mqttClientId}.`);
         resolve(client);
       };
-      const onError = (error: Error) => {
-        cleanup();
-        this.mqttConnection = null;
-        reject(error);
+      const onInitialError = (error: Error) => {
+        rejectConnection(error);
       };
-      const cleanup = () => {
-        client.off('connect', onConnect);
-        client.off('error', onError);
+      const onInitialClose = () => {
+        rejectConnection(new Error('MQTT connection closed before CONNACK.'));
       };
+      const connectTimer = setTimeout(() => {
+        rejectConnection(
+          new Error(`MQTT connection timed out after ${this.mqttConnectTimeoutMs} ms.`)
+        );
+      }, this.mqttConnectTimeoutMs);
 
       client.once('connect', onConnect);
-      client.once('error', onError);
+      client.once('error', onInitialError);
+      client.once('close', onInitialClose);
       client.on('error', (error) => console.error('AWS IoT MQTT publisher error', error.message));
       client.on('close', () => {
-        this.mqttClient = null;
-        this.mqttConnection = null;
+        if (this.mqttClient === client) {
+          this.mqttClient = null;
+        }
       });
     });
 
-    return this.mqttConnection;
+    this.mqttConnection = connection;
+    return connection;
   }
 
   private mqttOptions(): IClientOptions {
@@ -124,7 +171,8 @@ export class AwsIotService {
       protocol: 'mqtts',
       clean: true,
       keepalive: 60,
-      reconnectPeriod: Number(process.env.AWS_IOT_RECONNECT_MS ?? 3000),
+      reconnectPeriod: 0,
+      connectTimeout: this.mqttConnectTimeoutMs,
       cert,
       key,
       ca
@@ -140,16 +188,61 @@ export class AwsIotService {
     return readFileSync(filePath);
   }
 
-  private publishMqtt(client: MqttClient, topic: string, payload: unknown) {
+  private publishMqtt(client: MqttClient, topic: string, payload: unknown, retain: boolean) {
     return new Promise<void>((resolve, reject) => {
-      client.publish(topic, JSON.stringify(payload), { qos: 1 }, (error) => {
-        if (error) {
-          reject(error);
+      let settled = false;
+      const cleanup = () => {
+        clearTimeout(publishTimer);
+        client.off('close', onClose);
+        client.off('error', onError);
+      };
+      const finish = (error?: Error) => {
+        if (settled) {
           return;
         }
 
-        resolve();
-      });
+        settled = true;
+        cleanup();
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+      const onClose = () => {
+        finish(new Error('MQTT connection closed before PUBACK.'));
+      };
+      const onError = (error: Error) => {
+        finish(error);
+      };
+
+      const publishTimer = setTimeout(() => {
+        if (this.mqttClient === client) {
+          this.mqttClient = null;
+        }
+        finish(new Error(`MQTT PUBACK timed out after ${this.mqttPublishTimeoutMs} ms.`));
+        client.end(true);
+      }, this.mqttPublishTimeoutMs);
+      client.once('close', onClose);
+      client.once('error', onError);
+
+      try {
+        client.publish(topic, JSON.stringify(payload), { qos: 1, retain }, (error) => {
+          if (error) {
+            finish(error);
+            return;
+          }
+
+          finish();
+        });
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
     });
+  }
+
+  private positiveTimeout(rawValue: string | undefined, fallback: number) {
+    const parsed = Number(rawValue);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
   }
 }

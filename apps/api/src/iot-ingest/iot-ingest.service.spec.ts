@@ -4,6 +4,7 @@ import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import {
   CommandStatus,
+  ConfigurationSyncStatus,
   ConnectionStatus,
   EventSeverity,
   EventStatus,
@@ -321,6 +322,67 @@ describe('IotIngestService', () => {
       'iot.command.result',
       expect.objectContaining({ commandId: 'cmd-test-result-1', status: CommandStatus.Acked })
     );
+  });
+
+  it('accepts a versioned reported configuration and marks it as applied', async () => {
+    const { service, store, realtime } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-field-014')!;
+
+    const result = await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/config/reported`,
+      payload: {
+        deviceId: device.deviceId,
+        schemaVersion: 1,
+        requestVersion: device.configurationVersion,
+        configVersion: device.configurationVersion,
+        status: 'APPLIED',
+        message: 'Configuration applied',
+        uptimeMs: 12000,
+        configuration: device.configuration.desired
+      },
+      receivedAt: '2026-07-16T10:00:00.000Z'
+    });
+
+    expect(result).toMatchObject({
+      accepted: true,
+      type: 'config/reported',
+      status: ConfigurationSyncStatus.Applied,
+      requestVersion: device.configurationVersion,
+      reportedVersion: device.configurationVersion
+    });
+    expect(device.configuration.reported).toEqual(device.configuration.desired);
+    expect(device.configurationSync).toMatchObject({
+      status: ConfigurationSyncStatus.Applied,
+      reportedAt: '2026-07-16T10:00:00.000Z'
+    });
+    expect(store.events).toContainEqual(
+      expect.objectContaining({ code: 'CONFIG_APPLIED', status: EventStatus.Resolved })
+    );
+    expect(realtime.publish).toHaveBeenCalledWith(
+      'iot.config.reported',
+      expect.objectContaining({
+        deviceId: device.deviceId,
+        status: ConfigurationSyncStatus.Applied
+      })
+    );
+  });
+
+  it('rejects malformed reported configuration payloads', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.ingest({
+        topic: `${topicPrefix}/stm32-invalid-config/config/reported`,
+        payload: {
+          schemaVersion: 1,
+          requestVersion: 2,
+          configVersion: 1,
+          status: 'APPLIED',
+          message: 'Missing configuration object'
+        }
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('rejects topics outside configured prefix', async () => {

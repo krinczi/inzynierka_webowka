@@ -6,6 +6,7 @@ import {
   ConnectionStatus,
   CommandRecord,
   CommandStatus,
+  ConfigurationSyncStatus,
   DeviceAccessRole,
   DeviceConfiguration,
   DeviceLifecycleStatus,
@@ -21,6 +22,7 @@ import {
   SystemRole,
   TelemetryRecord
 } from '../common/types';
+import { parseReportedConfigurationMessage } from '../configuration/configuration.contract';
 import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { IotIngestMessageDto } from './dto/iot-ingest-message.dto';
 
@@ -314,17 +316,73 @@ export class IotIngestService {
     payload: Record<string, unknown>,
     receivedAt: string
   ) {
+    const reported = parseReportedConfigurationMessage(payload);
     const device = await this.getOrCreateDevice(deviceId, payload);
-    device.configuration.reported = this.mergeReportedConfig(
-      device.configuration.reported,
-      payload
-    );
+    const previousSync = { ...device.configurationSync };
+    const matchesCurrentRequest = reported.requestVersion === device.configurationVersion;
+    const matchesDesiredState = reported.configVersion === device.configurationVersion;
+    const syncStatus =
+      matchesCurrentRequest || (reported.status === 'APPLIED' && matchesDesiredState)
+        ? reported.status === 'APPLIED'
+          ? ConfigurationSyncStatus.Applied
+          : ConfigurationSyncStatus.Rejected
+        : ConfigurationSyncStatus.Pending;
+
+    device.configuration.reported = reported.configuration;
+    device.configurationSync = {
+      status: syncStatus,
+      requestVersion: reported.requestVersion,
+      reportedVersion: reported.configVersion,
+      message: reported.message,
+      reportedAt: receivedAt
+    };
     device.lastSeenAt = receivedAt;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
     device.updatedAt = receivedAt;
 
     await this.persistDevice(device);
-    this.publishRealtime('iot.config.reported', { deviceId, receivedAt });
-    return { accepted: true, type: 'config/reported', deviceId };
+
+    const isNewResult =
+      matchesCurrentRequest &&
+      (previousSync.requestVersion !== reported.requestVersion ||
+        previousSync.reportedVersion !== reported.configVersion ||
+        previousSync.status !== syncStatus);
+    if (isNewResult) {
+      const event: EventRecord = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity:
+          syncStatus === ConfigurationSyncStatus.Rejected
+            ? EventSeverity.Warning
+            : EventSeverity.Info,
+        code:
+          syncStatus === ConfigurationSyncStatus.Rejected ? 'CONFIG_REJECTED' : 'CONFIG_APPLIED',
+        message: reported.message,
+        status:
+          syncStatus === ConfigurationSyncStatus.Rejected ? EventStatus.New : EventStatus.Resolved,
+        createdAt: receivedAt
+      };
+      this.store.events.push(event);
+      await this.persistEvent(event);
+      this.trimByNewest(this.store.events, 2_000, 'createdAt');
+    }
+
+    this.publishRealtime('iot.config.reported', {
+      deviceId,
+      status: syncStatus,
+      requestVersion: reported.requestVersion,
+      reportedVersion: reported.configVersion,
+      receivedAt
+    });
+    return {
+      accepted: true,
+      type: 'config/reported',
+      deviceId,
+      status: syncStatus,
+      requestVersion: reported.requestVersion,
+      reportedVersion: reported.configVersion
+    };
   }
 
   private async ingestJobResult(
@@ -398,6 +456,13 @@ export class IotIngestService {
         desired: defaultConfig,
         reported: defaultConfig
       },
+      configurationSync: {
+        status: ConfigurationSyncStatus.Pending,
+        requestVersion: 1,
+        reportedVersion: 0,
+        message: 'Oczekiwanie na konfigurację raportowaną przez urządzenie.',
+        reportedAt: null
+      },
       createdAt: now,
       updatedAt: now
     };
@@ -415,24 +480,6 @@ export class IotIngestService {
 
     await this.persistDevice(device);
     return device;
-  }
-
-  private mergeReportedConfig(
-    current: DeviceConfiguration,
-    payload: Record<string, unknown>
-  ): DeviceConfiguration {
-    return {
-      ...current,
-      telemetry: {
-        ...current.telemetry,
-        frequencySeconds:
-          this.numberValue(payload.telemetryIntervalSec) ?? current.telemetry.frequencySeconds
-      },
-      diagnostics: {
-        ...current.diagnostics,
-        logLevel: this.logLevel(payload.logLevel, current.diagnostics.logLevel)
-      }
-    };
   }
 
   private timestampToIso(value: unknown) {
@@ -555,6 +602,13 @@ export class IotIngestService {
         lastSeenAt: this.dateOrNull(device.lastSeenAt),
         firmwareVersion: device.firmwareVersion,
         configurationVersion: device.configurationVersion,
+        configurationDesired: JSON.parse(JSON.stringify(device.configuration.desired)),
+        configurationReported: JSON.parse(JSON.stringify(device.configuration.reported)),
+        configurationRequestVersion: device.configurationSync.requestVersion,
+        configurationReportedVersion: device.configurationSync.reportedVersion,
+        configurationSyncStatus: device.configurationSync.status,
+        configurationSyncMessage: device.configurationSync.message,
+        configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         debugEnabled: device.debugMode.enabled,
@@ -572,6 +626,13 @@ export class IotIngestService {
         lastSeenAt: this.dateOrNull(device.lastSeenAt),
         firmwareVersion: device.firmwareVersion,
         configurationVersion: device.configurationVersion,
+        configurationDesired: JSON.parse(JSON.stringify(device.configuration.desired)),
+        configurationReported: JSON.parse(JSON.stringify(device.configuration.reported)),
+        configurationRequestVersion: device.configurationSync.requestVersion,
+        configurationReportedVersion: device.configurationSync.reportedVersion,
+        configurationSyncStatus: device.configurationSync.status,
+        configurationSyncMessage: device.configurationSync.message,
+        configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         debugEnabled: device.debugMode.enabled,
