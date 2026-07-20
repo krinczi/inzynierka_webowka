@@ -10,7 +10,7 @@ import {
 import { MockDataStore } from './mock-data.store';
 
 describe('MockDataStore', () => {
-  it('hydrates persisted MQTT data when the API starts in Prisma mode', async () => {
+  it('hydrates persisted MQTT data once when startup requests run concurrently', async () => {
     const persistedAt = new Date('2026-07-12T12:00:00.000Z');
     const deviceFindMany = vi.fn().mockResolvedValue([
       {
@@ -57,7 +57,7 @@ describe('MockDataStore', () => {
     } as unknown as PrismaService;
     const store = new MockDataStore(prisma);
 
-    await store.ready();
+    await Promise.all([store.ready(), store.ready(), store.ready(), store.ready()]);
 
     expect(deviceFindMany).toHaveBeenCalledTimes(1);
     expect(telemetryFindMany).toHaveBeenCalledWith({

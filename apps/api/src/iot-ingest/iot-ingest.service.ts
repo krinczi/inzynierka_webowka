@@ -25,6 +25,7 @@ import {
 import { parseReportedConfigurationMessage } from '../configuration/configuration.contract';
 import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { IotIngestMessageDto } from './dto/iot-ingest-message.dto';
+import { parseDeviceAlertMessage, parseDeviceDiagnosticMessage } from './iot-event.contract';
 
 interface ParsedTopic {
   deviceId: string;
@@ -187,31 +188,48 @@ export class IotIngestService {
     payload: Record<string, unknown>,
     receivedAt: string
   ) {
+    const alert = parseDeviceAlertMessage(payload);
     const device = await this.getOrCreateDevice(deviceId, payload);
-    const severity = this.eventSeverity(payload.severity);
-    const value = this.numberValue(payload.value);
-    const message = String(payload.message ?? 'Alert z urządzenia STM32.');
-
-    const event = {
-      id: randomUUID(),
-      deviceId: device.id,
-      severity,
-      code: String(payload.code ?? 'STM32_ALERT'),
-      message: value === null ? message : `${message} (${value})`,
-      status: EventStatus.New,
-      createdAt: receivedAt
-    };
-    this.store.events.push(event);
-
     device.lastSeenAt = receivedAt;
     device.connectionStatus = ConnectionStatus.Online;
     device.awsIotConnected = true;
     device.updatedAt = receivedAt;
     await this.persistDevice(device);
+
+    /* persistDevice may replace a locally seeded id with the canonical database
+     * id. Build the idempotency key only after that reconciliation. */
+    const recordId = `${device.id}:${alert.eventId}`;
+    const existing = this.store.events.find((entry) => entry.id === recordId);
+
+    if (existing) {
+      return {
+        accepted: true,
+        duplicate: true,
+        type: 'alert',
+        deviceId,
+        severity: existing.severity
+      };
+    }
+
+    const suppressionSuffix = alert.suppressedCount
+      ? ` (${alert.suppressedCount} similar events suppressed)`
+      : '';
+
+    const event: EventRecord = {
+      id: recordId,
+      deviceId: device.id,
+      severity: alert.severity,
+      code: alert.code,
+      message: `${alert.message}${suppressionSuffix}`,
+      status: EventStatus.New,
+      createdAt: receivedAt
+    };
+    this.store.events.push(event);
+
     await this.persistEvent(event);
     this.trimByNewest(this.store.events, 2_000, 'createdAt');
-    this.publishRealtime('iot.alert', { deviceId, severity, receivedAt });
-    return { accepted: true, type: 'alert', deviceId, severity };
+    this.publishRealtime('iot.alert', { deviceId, severity: alert.severity, receivedAt });
+    return { accepted: true, duplicate: false, type: 'alert', deviceId, severity: alert.severity };
   }
 
   private async ingestDiagnostic(
@@ -219,24 +237,39 @@ export class IotIngestService {
     payload: Record<string, unknown>,
     receivedAt: string
   ) {
+    const diagnostic = parseDeviceDiagnosticMessage(payload);
     const device = await this.getOrCreateDevice(deviceId, payload);
-    const source = typeof payload.source === 'string' ? `[${payload.source}] ` : '';
-    const diagnosticLog = {
-      id: randomUUID(),
+    device.lastSeenAt = receivedAt;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+
+    /* Use the canonical device id in the idempotency key. This also protects
+     * parallel MQTT deliveries during startup reconciliation. */
+    const recordId = `${device.id}:${diagnostic.logId}`;
+    const existing = this.store.diagnosticLogs.find((entry) => entry.id === recordId);
+
+    if (existing) {
+      return { accepted: true, duplicate: true, type: 'diagnostic', deviceId };
+    }
+
+    const suppressionSuffix = diagnostic.suppressedCount
+      ? ` (${diagnostic.suppressedCount} similar logs suppressed)`
+      : '';
+    const diagnosticLog: DiagnosticLogRecord = {
+      id: recordId,
       deviceId: device.id,
-      level: this.logLevel(payload.level),
-      message: `${source}${String(payload.message ?? 'Log diagnostyczny STM32.')}`,
+      level: diagnostic.level,
+      message: `[${diagnostic.source}/${diagnostic.code}] ${diagnostic.message}${suppressionSuffix}`,
       createdAt: receivedAt
     };
     this.store.diagnosticLogs.push(diagnosticLog);
 
-    device.lastSeenAt = receivedAt;
-    device.updatedAt = receivedAt;
-    await this.persistDevice(device);
     await this.persistDiagnosticLog(diagnosticLog);
     this.trimByNewest(this.store.diagnosticLogs, 500, 'createdAt');
     this.publishRealtime('iot.diagnostic', { deviceId, receivedAt });
-    return { accepted: true, type: 'diagnostic', deviceId };
+    return { accepted: true, duplicate: false, type: 'diagnostic', deviceId };
   }
 
   private async ingestCommandResult(
@@ -540,24 +573,6 @@ export class IotIngestService {
       ...nestedTelemetry,
       ...nestedMetrics
     };
-  }
-
-  private eventSeverity(value: unknown) {
-    const severity = String(value ?? '').toLowerCase();
-    if (severity === 'critical' || severity === 'error') return EventSeverity.Critical;
-    if (severity === 'alarm') return EventSeverity.Alarm;
-    if (severity === 'warning' || severity === 'warn') return EventSeverity.Warning;
-    return EventSeverity.Info;
-  }
-
-  private logLevel(value: unknown, fallback = LogLevel.Info) {
-    const level = String(value ?? '').toLowerCase();
-    if (level === 'error') return LogLevel.Error;
-    if (level === 'warn' || level === 'warning') return LogLevel.Warn;
-    if (level === 'debug') return LogLevel.Debug;
-    if (level === 'trace') return LogLevel.Trace;
-    if (level === 'info') return LogLevel.Info;
-    return fallback;
   }
 
   private jobStatus(value: unknown) {

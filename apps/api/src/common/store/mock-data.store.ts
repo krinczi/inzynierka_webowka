@@ -32,7 +32,7 @@ import {
 
 @Injectable()
 export class MockDataStore {
-  private seeded = false;
+  private readyPromise?: Promise<void>;
   private syncedFromPrisma = false;
 
   users: UserRecord[] = [];
@@ -51,12 +51,13 @@ export class MockDataStore {
   constructor(@Optional() private readonly prisma?: PrismaService) {}
 
   async ready() {
-    if (this.seeded) {
-      await this.syncFromPrismaOnce();
-      return;
+    if (!this.readyPromise) {
+      this.readyPromise = this.initialize();
     }
+    await this.readyPromise;
+  }
 
-    this.seeded = true;
+  private async initialize() {
     const now = new Date();
     const iso = (minutesAgo = 0) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
     const defaultConfig: DeviceConfiguration = {

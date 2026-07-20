@@ -70,6 +70,8 @@ npm run prisma:migrate
 
 Szczegółowy kontrakt konfiguracji urządzenia, zapis Flash i scenariusz testu E2E opisuje dokument [docs/CONFIGURATION_PROTOCOL.md](docs/CONFIGURATION_PROTOCOL.md).
 
+Kontrakt alarmów, diagnostyki, zasady throttlingu i test reconnect opisuje dokument [docs/EVENTS_DIAGNOSTICS_PROTOCOL.md](docs/EVENTS_DIAGNOSTICS_PROTOCOL.md).
+
 ## Zmienne środowiskowe
 
 Wszystkie adresy, sekrety i konfiguracja środowiska są w `.env.example`. Sekrety, certyfikaty i pliki `.env` są ignorowane przez Git.

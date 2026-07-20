@@ -207,10 +207,14 @@ describe('IotIngestService', () => {
     const result = await service.ingest({
       topic: `${topicPrefix}/stm32-alert/alerts`,
       payload: {
-        severity: 'warning',
+        schemaVersion: 1,
+        eventId: 'evt-test-001',
+        severity: 'WARNING',
         code: 'VOLTAGE_LOW',
         message: 'Supply voltage below threshold',
-        value: 3.05
+        uptimeMs: 1200,
+        configVersion: 2,
+        suppressedCount: 3
       }
     });
 
@@ -219,17 +223,19 @@ describe('IotIngestService', () => {
 
     expect(result).toMatchObject({
       accepted: true,
+      duplicate: false,
       type: 'alert',
       deviceId: 'stm32-alert',
       severity: EventSeverity.Warning
     });
     expect(event).toMatchObject({
       deviceId: device.id,
+      id: `${device.id}:evt-test-001`,
       severity: EventSeverity.Warning,
       code: 'VOLTAGE_LOW',
       status: EventStatus.New
     });
-    expect(event.message).toContain('3.05');
+    expect(event.message).toContain('3 similar events suppressed');
     expect(realtime.publish).toHaveBeenCalledWith(
       'iot.alert',
       expect.objectContaining({
@@ -237,6 +243,21 @@ describe('IotIngestService', () => {
         severity: EventSeverity.Warning
       })
     );
+
+    const duplicate = await service.ingest({
+      topic: `${topicPrefix}/stm32-alert/alerts`,
+      payload: {
+        schemaVersion: 1,
+        eventId: 'evt-test-001',
+        severity: 'WARNING',
+        code: 'VOLTAGE_LOW',
+        message: 'Supply voltage below threshold',
+        uptimeMs: 1200,
+        configVersion: 2
+      }
+    });
+    expect(duplicate).toMatchObject({ accepted: true, duplicate: true });
+    expect(store.events).toHaveLength(eventsCount + 1);
   });
 
   it('ingests diagnostics logs', async () => {
@@ -247,22 +268,29 @@ describe('IotIngestService', () => {
     const result = await service.ingest({
       topic: `${topicPrefix}/stm32-diagnostic/diagnostics`,
       payload: {
-        level: 'debug',
-        source: 'mqtt',
-        message: 'MQTT heartbeat'
+        schemaVersion: 1,
+        logId: 'log-test-001',
+        level: 'DEBUG',
+        source: 'MQTT',
+        code: 'MQTT_HEARTBEAT',
+        message: 'MQTT heartbeat',
+        uptimeMs: 1300,
+        configVersion: 2
       }
     });
 
     const device = store.devices.find((entry) => entry.deviceId === 'stm32-diagnostic')!;
     expect(result).toMatchObject({
       accepted: true,
+      duplicate: false,
       type: 'diagnostic',
       deviceId: 'stm32-diagnostic'
     });
     expect(store.diagnosticLogs[logsCount]).toMatchObject({
       deviceId: device.id,
+      id: `${device.id}:log-test-001`,
       level: LogLevel.Debug,
-      message: '[mqtt] MQTT heartbeat'
+      message: '[MQTT/MQTT_HEARTBEAT] MQTT heartbeat'
     });
     expect(realtime.publish).toHaveBeenCalledWith(
       'iot.diagnostic',
@@ -270,6 +298,75 @@ describe('IotIngestService', () => {
         deviceId: 'stm32-diagnostic'
       })
     );
+  });
+
+  it('uses the canonical database device id before deduplicating events and logs', async () => {
+    const prisma = createPrismaMock();
+    vi.mocked(prisma.device.upsert).mockImplementation(async (args) => ({
+      ...args.create,
+      id: 'canonical-device-id',
+      serialNumber: 'DB-SERIAL-001'
+    }));
+    const { service, store } = createService(prisma);
+    const deviceId = 'stm32h753zi-dev-01';
+    const alert = {
+      topic: `${topicPrefix}/${deviceId}/alerts`,
+      payload: {
+        schemaVersion: 1,
+        eventId: 'evt-canonical-001',
+        severity: 'WARNING',
+        code: 'CANONICAL_ID_TEST',
+        message: 'Canonical id alert',
+        uptimeMs: 1400,
+        configVersion: 2
+      }
+    };
+    const diagnostic = {
+      topic: `${topicPrefix}/${deviceId}/diagnostics`,
+      payload: {
+        schemaVersion: 1,
+        logId: 'log-canonical-001',
+        level: 'INFO',
+        source: 'MQTT',
+        code: 'CANONICAL_ID_TEST',
+        message: 'Canonical id diagnostic',
+        uptimeMs: 1500,
+        configVersion: 2
+      }
+    };
+
+    const firstAlert = await service.ingest(alert);
+    const duplicateAlert = await service.ingest(alert);
+    const firstDiagnostic = await service.ingest(diagnostic);
+    const duplicateDiagnostic = await service.ingest(diagnostic);
+
+    expect(firstAlert).toMatchObject({ accepted: true, duplicate: false });
+    expect(duplicateAlert).toMatchObject({ accepted: true, duplicate: true });
+    expect(firstDiagnostic).toMatchObject({ accepted: true, duplicate: false });
+    expect(duplicateDiagnostic).toMatchObject({ accepted: true, duplicate: true });
+    expect(
+      store.events.filter((entry) => entry.id === 'canonical-device-id:evt-canonical-001')
+    ).toHaveLength(1);
+    expect(
+      store.diagnosticLogs.filter((entry) => entry.id === 'canonical-device-id:log-canonical-001')
+    ).toHaveLength(1);
+    expect(prisma.event.upsert).toHaveBeenCalledTimes(1);
+    expect(prisma.diagnosticLog.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects an unversioned alert payload without a stable eventId', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.ingest({
+        topic: `${topicPrefix}/stm32-invalid-alert/alerts`,
+        payload: {
+          severity: 'WARNING',
+          code: 'INVALID_ALERT',
+          message: 'Missing versioned envelope'
+        }
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('correlates cmd/result with the command sent by the application', async () => {
