@@ -1,0 +1,268 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Secure AWS IoT Fleet Provisioning by claim for the STM32H753 manager.
+  The stack contains no certificates or private keys.
+
+Parameters:
+  ClaimCertificateArn:
+    Type: String
+    Description: ARN of the active bootstrap claim certificate compiled into the STM32 image.
+    AllowedPattern: '^arn:[^:]+:iot:[^:]+:[0-9]{12}:cert/[A-Za-z0-9]+$'
+  ProvisioningTemplateName:
+    Type: String
+    Default: stm32h753-fleet-template
+    AllowedPattern: '^[A-Za-z0-9_-]{1,36}$'
+  DeviceClientIdPrefix:
+    Type: String
+    Default: stm32h753zi-
+    AllowedPattern: '^[A-Za-z0-9:_-]{1,64}$'
+
+Resources:
+  DeviceRegistrationPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-device'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:client/${!iot:Connection.Thing.ThingName}'
+            Condition:
+              Bool:
+                iot:Connection.Thing.IsAttached: 'true'
+          - Effect: Allow
+            Action:
+              - iot:Publish
+              - iot:Receive
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/iot/dev/devices/${!iot:Connection.Thing.ThingName}/*'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*'
+          - Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/iot/dev/devices/${!iot:Connection.Thing.ThingName}/*'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*'
+
+  ClaimPolicy:
+    Type: AWS::IoT::Policy
+    Properties:
+      PolicyName: !Sub '${AWS::StackName}-claim'
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: iot:Connect
+            Resource: !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:client/${DeviceClientIdPrefix}*'
+          - Effect: Allow
+            Action: iot:Publish
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/certificates/create/json'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/provisioning-templates/${ProvisioningTemplateName}/provision/json'
+          - Effect: Allow
+            Action: iot:Subscribe
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/certificates/create/json/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/certificates/create/json/rejected'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/provisioning-templates/${ProvisioningTemplateName}/provision/json/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/provisioning-templates/${ProvisioningTemplateName}/provision/json/rejected'
+          - Effect: Allow
+            Action: iot:Receive
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/certificates/create/json/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/certificates/create/json/rejected'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/provisioning-templates/${ProvisioningTemplateName}/provision/json/accepted'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/provisioning-templates/${ProvisioningTemplateName}/provision/json/rejected'
+
+  ClaimPolicyAttachment:
+    Type: AWS::IoT::PolicyPrincipalAttachment
+    Properties:
+      PolicyName: !Ref ClaimPolicy
+      Principal: !Ref ClaimCertificateArn
+
+  RegistrationRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: iot.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub 'arn:${AWS::Partition}:iam::aws:policy/service-role/AWSIoTThingsRegistration'
+
+  AllowedDevices:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: hardwareUid
+          AttributeType: S
+      KeySchema:
+        - AttributeName: hardwareUid
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  HookRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: fleet-allowlist-read
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: dynamodb:GetItem
+                Resource: !GetAtt AllowedDevices.Arn
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*'
+
+  PreProvisioningHook:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Validates STM32 hardware identity before Fleet Provisioning creates a Thing.
+      Runtime: python3.12
+      Handler: index.handler
+      Role: !GetAtt HookRole.Arn
+      Timeout: 5
+      MemorySize: 128
+      Environment:
+        Variables:
+          ALLOWLIST_TABLE: !Ref AllowedDevices
+          CLIENT_ID_PREFIX: !Ref DeviceClientIdPrefix
+      Code:
+        ZipFile: |
+          import os
+          import re
+          import boto3
+
+          dynamodb = boto3.client("dynamodb")
+          table_name = os.environ["ALLOWLIST_TABLE"]
+          client_prefix = os.environ["CLIENT_ID_PREFIX"]
+
+          def denied():
+              return {"allowProvisioning": False}
+
+          def handler(event, _context):
+              parameters = event.get("parameters") or {}
+              hardware_uid = str(parameters.get("HardwareUid", "")).strip().upper()
+              thing_name = str(parameters.get("ThingName", "")).strip()
+              serial_number = str(parameters.get("SerialNumber", "")).strip().upper()
+              client_id = str(event.get("clientId", ""))
+
+              if not re.fullmatch(r"[0-9A-F]{24}", hardware_uid):
+                  return denied()
+              if not re.fullmatch(r"[A-Za-z0-9:_-]{1,128}", thing_name):
+                  return denied()
+              if serial_number != hardware_uid or not client_id.startswith(client_prefix):
+                  return denied()
+
+              response = dynamodb.get_item(
+                  TableName=table_name,
+                  Key={"hardwareUid": {"S": hardware_uid}},
+                  ConsistentRead=True,
+              )
+              item = response.get("Item")
+              if not item or not item.get("enabled", {"BOOL": False}).get("BOOL", False):
+                  return denied()
+              if item.get("thingName", {}).get("S") != thing_name:
+                  return denied()
+
+              return {
+                  "allowProvisioning": True,
+                  "parameterOverrides": {
+                      "HardwareUid": hardware_uid,
+                      "SerialNumber": serial_number,
+                      "ThingName": thing_name,
+                  },
+              }
+
+  HookInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref PreProvisioningHook
+      Principal: iot.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+
+  FleetProvisioningTemplate:
+    Type: AWS::IoT::ProvisioningTemplate
+    DependsOn: HookInvokePermission
+    Properties:
+      Enabled: true
+      Description: Automatic first-boot provisioning for STM32H753 devices.
+      ProvisioningRoleArn: !GetAtt RegistrationRole.Arn
+      TemplateName: !Ref ProvisioningTemplateName
+      TemplateType: FLEET_PROVISIONING
+      PreProvisioningHook:
+        PayloadVersion: '2020-04-01'
+        TargetArn: !GetAtt PreProvisioningHook.Arn
+      TemplateBody: !Sub |
+        {
+          "Parameters": {
+            "ThingName": { "Type": "String" },
+            "SerialNumber": { "Type": "String" },
+            "HardwareUid": { "Type": "String" },
+            "AWS::IoT::Certificate::Id": { "Type": "String" }
+          },
+          "Resources": {
+            "thing": {
+              "Type": "AWS::IoT::Thing",
+              "Properties": {
+                "ThingName": { "Ref": "ThingName" },
+                "AttributePayload": {
+                  "serialNumber": { "Ref": "SerialNumber" },
+                  "hardwareUid": { "Ref": "HardwareUid" },
+                  "provisioningMode": "AUTO_FLEET"
+                }
+              },
+              "OverrideSettings": {
+                "AttributePayload": "MERGE",
+                "ThingTypeName": "DO_NOTHING",
+                "ThingGroups": "DO_NOTHING"
+              }
+            },
+            "certificate": {
+              "Type": "AWS::IoT::Certificate",
+              "Properties": {
+                "CertificateId": { "Ref": "AWS::IoT::Certificate::Id" },
+                "Status": "ACTIVE",
+                "ThingPrincipalType"  : "EXCLUSIVE_THING"
+              }
+            },
+            "policy": {
+              "Type": "AWS::IoT::Policy",
+              "Properties": {
+                "PolicyName": "${DeviceRegistrationPolicy}"
+              }
+            }
+          }
+        }
+
+Outputs:
+  TemplateName:
+    Value: !Ref FleetProvisioningTemplate
+  ClaimPolicyName:
+    Value: !Ref ClaimPolicy
+  DevicePolicyName:
+    Value: !Ref DeviceRegistrationPolicy
+  AllowedDevicesTableName:
+    Value: !Ref AllowedDevices
+  PreProvisioningHookArn:
+    Value: !GetAtt PreProvisioningHook.Arn
