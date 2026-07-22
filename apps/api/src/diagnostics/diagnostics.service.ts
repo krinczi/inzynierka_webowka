@@ -42,16 +42,24 @@ export class DiagnosticsService {
       DeviceAccessRole.Owner,
       DeviceAccessRole.Technician
     ]);
-    const now = new Date();
-    device.debugMode = {
-      enabled: dto.enabled,
-      expiresAt: dto.enabled
-        ? new Date(now.getTime() + (dto.ttlMinutes ?? 30) * 60_000).toISOString()
-        : null,
-      logLevel: dto.logLevel ?? device.debugMode.logLevel
+    const commandResult = await this.devicesService.sendCommand(
+      device.id,
+      dto.enabled
+        ? {
+            type: 'interaction.start',
+            value: { durationSeconds: (dto.ttlMinutes ?? 5) * 60 }
+          }
+        : { type: 'interaction.stop', value: true },
+      user
+    );
+
+    return {
+      ...device.debugMode,
+      requestedEnabled: dto.enabled,
+      commandId: commandResult.commandId,
+      commandStatus: commandResult.status,
+      sentToAws: commandResult.sentToAws,
+      topic: commandResult.topic
     };
-    device.configuration.desired.diagnostics.logLevel = dto.logLevel ?? device.debugMode.logLevel;
-    device.updatedAt = now.toISOString();
-    return device.debugMode;
   }
 }

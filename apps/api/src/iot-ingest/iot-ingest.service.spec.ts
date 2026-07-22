@@ -53,7 +53,13 @@ describe('IotIngestService', () => {
       payload: {
         ts: 1783281860,
         state: 'online',
-        firmwareVersion: '1.0.0'
+        firmwareVersion: '1.0.0',
+        interaction: {
+          active: true,
+          remainingSeconds: 300,
+          telemetryIntervalSeconds: 5,
+          diagnosticsIntervalSeconds: 10
+        }
       }
     });
 
@@ -68,13 +74,22 @@ describe('IotIngestService', () => {
       name: 'STM32H753 stm32-001',
       connectionStatus: ConnectionStatus.Online,
       firmwareVersion: '1.0.0',
-      awsIotConnected: true
+      awsIotConnected: true,
+      debugMode: {
+        enabled: true,
+        expiresAt: expect.any(String),
+        logLevel: LogLevel.Debug
+      }
     });
     expect(realtime.publish).toHaveBeenCalledWith(
       'iot.status',
       expect.objectContaining({
         deviceId: 'stm32-001',
-        status: ConnectionStatus.Online
+        status: ConnectionStatus.Online,
+        interactionMode: expect.objectContaining({
+          enabled: true,
+          logLevel: LogLevel.Debug
+        })
       })
     );
   });

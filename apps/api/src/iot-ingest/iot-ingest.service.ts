@@ -127,9 +127,64 @@ export class IotIngestService {
       device.firmwareVersion = payload.firmwareVersion;
     }
 
+    this.applyInteractionStatus(device, payload.interaction, receivedAt);
+
     await this.persistDevice(device);
-    this.publishRealtime('iot.status', { deviceId, status: device.connectionStatus, receivedAt });
-    return { accepted: true, type: 'status', deviceId, status: device.connectionStatus };
+    this.publishRealtime('iot.status', {
+      deviceId,
+      status: device.connectionStatus,
+      interactionMode: device.debugMode,
+      receivedAt
+    });
+    return {
+      accepted: true,
+      type: 'status',
+      deviceId,
+      status: device.connectionStatus,
+      interactionMode: device.debugMode
+    };
+  }
+
+  private applyInteractionStatus(
+    device: DeviceRecord,
+    rawInteraction: unknown,
+    receivedAt: string
+  ) {
+    if (rawInteraction === undefined) {
+      return;
+    }
+
+    if (
+      typeof rawInteraction !== 'object' ||
+      rawInteraction === null ||
+      Array.isArray(rawInteraction)
+    ) {
+      throw new BadRequestException('Pole interaction w statusie musi być obiektem.');
+    }
+
+    const interaction = rawInteraction as Record<string, unknown>;
+    if (typeof interaction.active !== 'boolean') {
+      throw new BadRequestException('Pole interaction.active musi być wartością boolean.');
+    }
+
+    const remainingSeconds = interaction.remainingSeconds;
+    if (
+      !Number.isInteger(remainingSeconds) ||
+      (remainingSeconds as number) < 0 ||
+      (remainingSeconds as number) > 1800
+    ) {
+      throw new BadRequestException(
+        'Pole interaction.remainingSeconds musi być liczbą całkowitą od 0 do 1800.'
+      );
+    }
+
+    device.debugMode.enabled = interaction.active;
+    device.debugMode.expiresAt = interaction.active
+      ? new Date(Date.parse(receivedAt) + (remainingSeconds as number) * 1000).toISOString()
+      : null;
+    device.debugMode.logLevel = interaction.active
+      ? LogLevel.Debug
+      : device.configuration.reported.diagnostics.logLevel;
   }
 
   private async ingestTelemetry(

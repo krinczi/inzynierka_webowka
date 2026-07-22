@@ -1,5 +1,4 @@
-import { IsBoolean, IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
-import { LogLevel } from '../../common/types';
+import { IsBoolean, IsInt, IsOptional, Max, Min } from 'class-validator';
 
 export class DebugModeDto {
   @IsBoolean()
@@ -8,10 +7,6 @@ export class DebugModeDto {
   @IsOptional()
   @IsInt()
   @Min(1)
-  @Max(240)
-  ttlMinutes?: number = 30;
-
-  @IsOptional()
-  @IsEnum(LogLevel)
-  logLevel?: LogLevel = LogLevel.Debug;
+  @Max(30)
+  ttlMinutes?: number = 5;
 }

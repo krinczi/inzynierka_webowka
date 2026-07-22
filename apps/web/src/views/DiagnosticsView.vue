@@ -3,8 +3,13 @@
     <div class="two-column">
       <section class="panel">
         <div class="panel-header">
-          <h2>Tryb debug</h2>
-          <button class="primary-button" type="button" @click="setDebug">
+          <h2>Tryb interakcji</h2>
+          <button
+            class="primary-button"
+            type="button"
+            :disabled="interactionSending"
+            @click="setDebug"
+          >
             <i class="pi pi-bolt" />
             Zapisz
           </button>
@@ -26,22 +31,17 @@
             </select>
           </label>
           <label>
-            Czas działania
-            <input v-model.number="debug.ttlMinutes" type="number" min="1" max="240" />
-          </label>
-          <label>
-            Poziom logowania
-            <select v-model="debug.logLevel">
-              <option>ERROR</option>
-              <option>WARN</option>
-              <option>INFO</option>
-              <option>DEBUG</option>
-              <option>TRACE</option>
-            </select>
+            Czas działania (1–30 min)
+            <input v-model.number="debug.ttlMinutes" type="number" min="1" max="30" />
           </label>
           <p v-if="debugStatus" class="muted">
             Aktualnie: {{ debugStatus.enabled ? 'włączony' : 'wyłączony' }}, do
             {{ debugStatus.expiresAt ? new Date(debugStatus.expiresAt).toLocaleString() : '—' }}
+          </p>
+          <p v-if="interactionResult" class="metric-chip">{{ interactionResult }}</p>
+          <p v-if="interactionError" class="error-box">{{ interactionError }}</p>
+          <p class="muted">
+            Stan zmienia się dopiero po potwierdzeniu przez STM32 na topicu status.
           </p>
         </div>
       </section>
@@ -107,10 +107,12 @@ const devices = ref<Array<{ id: string; name: string }>>([]);
 const logs = ref<Array<Record<string, any>>>([]);
 const selectedDeviceId = ref('');
 const debugStatus = ref<Record<string, any> | null>(null);
+const interactionSending = ref(false);
+const interactionResult = ref('');
+const interactionError = ref('');
 const debug = reactive({
   enabled: true,
-  ttlMinutes: 30,
-  logLevel: 'DEBUG'
+  ttlMinutes: 5
 });
 const filters = reactive({
   level: '',
@@ -134,14 +136,27 @@ async function loadDebug() {
 
 async function setDebug() {
   if (!selectedDeviceId.value) return;
-  debugStatus.value = await api<Record<string, any>>(
-    `/diagnostics/devices/${selectedDeviceId.value}/debug`,
-    {
-      method: 'PATCH',
-      body: JSON.stringify(debug)
-    }
-  );
-  await loadLogs();
+  interactionSending.value = true;
+  interactionResult.value = '';
+  interactionError.value = '';
+  try {
+    const result = await api<Record<string, any>>(
+      `/diagnostics/devices/${selectedDeviceId.value}/debug`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(debug)
+      }
+    );
+    interactionResult.value = result.sentToAws
+      ? `Wysłano ${result.commandId}; oczekiwanie na potwierdzenie STM32.`
+      : `Zapisano ${result.commandId}, ale połączenie z AWS IoT jest niedostępne.`;
+    await loadLogs();
+  } catch (error) {
+    interactionError.value =
+      error instanceof Error ? error.message : 'Nie udało się zmienić trybu interakcji.';
+  } finally {
+    interactionSending.value = false;
+  }
 }
 
 function deviceName(id: string) {
@@ -160,5 +175,8 @@ onMounted(async () => {
   await loadLogs();
 });
 
-useRealtimeRefresh(['iot.diagnostic', 'iot.status'], loadLogs);
+useRealtimeRefresh(['iot.diagnostic'], loadLogs);
+useRealtimeRefresh(['iot.status'], async () => {
+  await Promise.all([loadDebug(), loadLogs()]);
+});
 </script>

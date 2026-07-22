@@ -26,8 +26,11 @@
           <strong>{{ device.awsIotConnected ? 'online' : 'offline' }}</strong>
         </article>
         <article class="metric-card">
-          <span class="muted">Debug</span>
-          <strong>{{ device.debugMode.enabled ? 'on' : 'off' }}</strong>
+          <span class="muted">Tryb interakcji</span>
+          <strong>{{ device.debugMode.enabled ? 'aktywny' : 'normalny' }}</strong>
+          <small v-if="device.debugMode.expiresAt" class="muted">
+            do {{ new Date(device.debugMode.expiresAt).toLocaleString() }}
+          </small>
         </article>
         <article class="metric-card">
           <span class="muted">Alarmy</span>
@@ -67,6 +70,54 @@
         {{ commandResult }}
       </p>
       <p v-if="commandError" class="error-box">{{ commandError }}</p>
+
+      <div class="form-grid">
+        <label>
+          Czas pełnej interakcji (30–1800 s)
+          <input
+            v-model.number="interactionDurationSeconds"
+            type="number"
+            min="30"
+            max="1800"
+            step="1"
+            :disabled="commandSending"
+          />
+        </label>
+      </div>
+      <div class="toolbar">
+        <button
+          class="primary-button"
+          type="button"
+          :disabled="commandSending"
+          @click="startInteractionMode"
+        >
+          <i class="pi pi-play" />
+          Uruchom tryb interakcji
+        </button>
+        <button
+          class="secondary-button"
+          type="button"
+          :disabled="commandSending"
+          @click="stopInteractionMode"
+        >
+          <i class="pi pi-stop" />
+          Zakończ
+        </button>
+        <button
+          class="secondary-button"
+          type="button"
+          :disabled="commandSending"
+          @click="refreshInteractionStatus"
+        >
+          <i class="pi pi-refresh" />
+          Pobierz stan
+        </button>
+      </div>
+      <p class="muted">
+        W tym trybie STM32 wysyła telemetrię maksymalnie co 5 s i diagnostykę co 10 s.
+        Po upływie czasu automatycznie wraca do trybu normalnego.
+      </p>
+
       <table v-if="device.recentCommands?.length" class="data-table">
         <thead>
           <tr>
@@ -172,6 +223,7 @@ const device = ref<Record<string, any> | null>(null);
 const commandSending = ref(false);
 const commandResult = ref('');
 const commandError = ref('');
+const interactionDurationSeconds = ref(300);
 
 async function loadDevice() {
   device.value = await api<Record<string, any>>(`/devices/${route.params.id}`);
@@ -191,6 +243,24 @@ useRealtimeRefresh(
 );
 
 async function sendLedCommand(value: boolean) {
+  await sendDeviceCommand('set_led', value);
+}
+
+async function startInteractionMode() {
+  await sendDeviceCommand('interaction.start', {
+    durationSeconds: interactionDurationSeconds.value
+  });
+}
+
+async function stopInteractionMode() {
+  await sendDeviceCommand('interaction.stop', true);
+}
+
+async function refreshInteractionStatus() {
+  await sendDeviceCommand('interaction.status', true);
+}
+
+async function sendDeviceCommand(type: string, value: unknown) {
   commandSending.value = true;
   commandResult.value = '';
   commandError.value = '';
@@ -199,7 +269,7 @@ async function sendLedCommand(value: boolean) {
     const result = await api<Record<string, any>>(`/devices/${route.params.id}/commands`, {
       method: 'POST',
       body: JSON.stringify({
-        type: 'set_led',
+        type,
         value
       })
     });

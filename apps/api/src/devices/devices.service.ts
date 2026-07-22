@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -28,6 +29,9 @@ import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
+
+const INTERACTION_DURATION_MIN_SECONDS = 30;
+const INTERACTION_DURATION_MAX_SECONDS = 1800;
 
 @Injectable()
 export class DevicesService {
@@ -187,17 +191,21 @@ export class DevicesService {
   }
 
   async sendCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
-    const device = await this.getAuthorizedDevice(id, user, [
-      DeviceAccessRole.Owner,
-      DeviceAccessRole.Technician,
-      DeviceAccessRole.Operator
-    ]);
+    const interactionCommand = dto.type.startsWith('interaction.');
+    const device = await this.getAuthorizedDevice(
+      id,
+      user,
+      interactionCommand
+        ? [DeviceAccessRole.Owner, DeviceAccessRole.Technician]
+        : [DeviceAccessRole.Owner, DeviceAccessRole.Technician, DeviceAccessRole.Operator]
+    );
     const now = new Date();
     const commandId = dto.commandId ?? `cmd-${randomUUID()}`;
+    const commandValue = this.normalizeCommandValue(dto);
     const payload = {
       commandId,
       type: dto.type,
-      value: dto.value ?? true,
+      value: commandValue,
       requestedAt: Math.floor(now.getTime() / 1000)
     };
     const publishResult = await this.awsIotService.publishCommand(device.deviceId, payload);
@@ -298,6 +306,35 @@ export class DevicesService {
         (event) => event.deviceId === device.id && ['ALARM', 'CRITICAL'].includes(event.severity)
       ).length
     };
+  }
+
+  private normalizeCommandValue(dto: SendDeviceCommandDto): unknown {
+    if (dto.type === 'interaction.start') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException(
+          'Komenda interaction.start wymaga obiektu value z polem durationSeconds.'
+        );
+      }
+
+      const durationSeconds = (dto.value as Record<string, unknown>).durationSeconds;
+      if (
+        !Number.isInteger(durationSeconds) ||
+        (durationSeconds as number) < INTERACTION_DURATION_MIN_SECONDS ||
+        (durationSeconds as number) > INTERACTION_DURATION_MAX_SECONDS
+      ) {
+        throw new BadRequestException(
+          `durationSeconds musi być liczbą całkowitą od ${INTERACTION_DURATION_MIN_SECONDS} do ${INTERACTION_DURATION_MAX_SECONDS}.`
+        );
+      }
+
+      return { durationSeconds };
+    }
+
+    if (dto.type === 'interaction.stop' || dto.type === 'interaction.status') {
+      return true;
+    }
+
+    return dto.value ?? true;
   }
 
   private async persistDevice(device: DeviceRecord) {

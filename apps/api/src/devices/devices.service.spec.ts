@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -41,7 +41,7 @@ describe('DevicesService', () => {
   it('publishes a device command and stores command history', async () => {
     const store = new MockDataStore();
     await store.ready();
-    const operator = store.users.find((user) => user.email === 'operator@example.com')!;
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
     const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
     const awsIotService = {
       publishCommand: vi.fn().mockResolvedValue({
@@ -57,9 +57,9 @@ describe('DevicesService', () => {
       device.id,
       { type: 'set_led', value: true, commandId: 'cmd-test-1' },
       {
-        sub: operator.id,
-        email: operator.email,
-        systemRole: SystemRole.User
+        sub: admin.id,
+        email: admin.email,
+        systemRole: SystemRole.SystemAdmin
       }
     );
 
@@ -101,6 +101,96 @@ describe('DevicesService', () => {
         create: expect.objectContaining({ deviceId: device.id, code: 'COMMAND_SENT' })
       })
     );
+  });
+
+  it('publishes a validated interaction start command', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const awsIotService = {
+      publishCommand: vi.fn().mockResolvedValue({
+        sentToAws: true,
+        topic: `iot/dev/devices/${device.deviceId}/cmd`
+      })
+    } as unknown as AwsIotService;
+    const service = new DevicesService(store, awsIotService);
+
+    await service.sendCommand(
+      device.id,
+      {
+        type: 'interaction.start',
+        value: { durationSeconds: 300 },
+        commandId: 'interaction-test-1'
+      },
+      {
+        sub: admin.id,
+        email: admin.email,
+        systemRole: SystemRole.SystemAdmin
+      }
+    );
+
+    expect(awsIotService.publishCommand).toHaveBeenCalledWith(
+      device.deviceId,
+      expect.objectContaining({
+        commandId: 'interaction-test-1',
+        type: 'interaction.start',
+        value: { durationSeconds: 300 }
+      })
+    );
+    expect(store.commands).toContainEqual(
+      expect.objectContaining({
+        commandId: 'interaction-test-1',
+        type: 'interaction.start',
+        value: { durationSeconds: 300 }
+      })
+    );
+  });
+
+  it('rejects an invalid interaction duration before publishing', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const awsIotService = createAwsIotServiceMock();
+    const service = new DevicesService(store, awsIotService);
+
+    await expect(
+      service.sendCommand(
+        device.id,
+        { type: 'interaction.start', value: { durationSeconds: 10 } },
+        {
+          sub: admin.id,
+          email: admin.email,
+          systemRole: SystemRole.SystemAdmin
+        }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(awsIotService.publishCommand).not.toHaveBeenCalled();
+  });
+
+  it('rejects interaction commands from an operator', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const operator = store.users.find((user) => user.email === 'operator@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const awsIotService = createAwsIotServiceMock();
+    const service = new DevicesService(store, awsIotService);
+
+    await expect(
+      service.sendCommand(
+        device.id,
+        { type: 'interaction.start', value: { durationSeconds: 300 } },
+        {
+          sub: operator.id,
+          email: operator.email,
+          systemRole: SystemRole.User
+        }
+      )
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(awsIotService.publishCommand).not.toHaveBeenCalled();
   });
 
   it('rejects a command before publishing when the user has no device assignment', async () => {
