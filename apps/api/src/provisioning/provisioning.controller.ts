@@ -26,8 +26,10 @@ export class ProvisioningController {
     return this.provisioningService.createToken(dto, user);
   }
 
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
   @Post('activate')
-  activate(@Body() dto: ActivateDeviceDto) {
-    return this.provisioningService.activate(dto);
+  activate(@Body() dto: ActivateDeviceDto, @CurrentUser() user: SessionUser) {
+    return this.provisioningService.activate(dto, user);
   }
 }

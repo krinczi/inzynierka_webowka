@@ -128,12 +128,15 @@ export class IotIngestService {
     }
 
     this.applyInteractionStatus(device, payload.interaction, receivedAt);
+    this.applyProvisioningStatus(device, payload.provisioning);
 
     await this.persistDevice(device);
     this.publishRealtime('iot.status', {
       deviceId,
       status: device.connectionStatus,
       interactionMode: device.debugMode,
+      provisioningStatus: device.provisioningStatus,
+      hardwareUid: device.hardwareUid,
       receivedAt
     });
     return {
@@ -141,7 +144,9 @@ export class IotIngestService {
       type: 'status',
       deviceId,
       status: device.connectionStatus,
-      interactionMode: device.debugMode
+      interactionMode: device.debugMode,
+      provisioningStatus: device.provisioningStatus,
+      hardwareUid: device.hardwareUid
     };
   }
 
@@ -185,6 +190,61 @@ export class IotIngestService {
     device.debugMode.logLevel = interaction.active
       ? LogLevel.Debug
       : device.configuration.reported.diagnostics.logLevel;
+  }
+
+  private applyProvisioningStatus(device: DeviceRecord, rawProvisioning: unknown) {
+    if (rawProvisioning === undefined) {
+      return;
+    }
+
+    if (
+      typeof rawProvisioning !== 'object' ||
+      rawProvisioning === null ||
+      Array.isArray(rawProvisioning)
+    ) {
+      throw new BadRequestException('Pole provisioning w statusie musi być obiektem.');
+    }
+
+    const provisioning = rawProvisioning as Record<string, unknown>;
+    const hardwareUid =
+      typeof provisioning.hardwareUid === 'string'
+        ? provisioning.hardwareUid.trim().toUpperCase()
+        : '';
+    const state = String(provisioning.state ?? '').toUpperCase();
+    const statusByState: Record<string, ProvisioningStatus> = {
+      UNPROVISIONED: ProvisioningStatus.NotStarted,
+      TOKEN_ISSUED: ProvisioningStatus.TokenIssued,
+      IN_PROGRESS: ProvisioningStatus.InProgress,
+      PROVISIONED: ProvisioningStatus.Provisioned,
+      FAILED: ProvisioningStatus.Failed
+    };
+
+    if (!/^[0-9A-F]{24}$/.test(hardwareUid)) {
+      throw new BadRequestException('Pole provisioning.hardwareUid ma nieprawidłowy format.');
+    }
+    if (!statusByState[state]) {
+      throw new BadRequestException('Pole provisioning.state ma nieobsługiwaną wartość.');
+    }
+    if (device.hardwareUid && device.hardwareUid !== hardwareUid) {
+      throw new BadRequestException('UID sprzętowy nie zgadza się z przypisanym urządzeniem.');
+    }
+    if (
+      this.store.devices.some(
+        (entry) => entry.id !== device.id && entry.hardwareUid === hardwareUid
+      )
+    ) {
+      throw new BadRequestException('UID sprzętowy jest już przypisany do innego urządzenia.');
+    }
+
+    device.hardwareUid = hardwareUid;
+    const reportedStatus = statusByState[state];
+    const hasPendingBackendFlow = [
+      ProvisioningStatus.TokenIssued,
+      ProvisioningStatus.InProgress
+    ].includes(device.provisioningStatus);
+    if (!(reportedStatus === ProvisioningStatus.NotStarted && hasPendingBackendFlow)) {
+      device.provisioningStatus = reportedStatus;
+    }
   }
 
   private async ingestTelemetry(
@@ -374,6 +434,13 @@ export class IotIngestService {
       this.store.events.push(event);
       await this.persistEvent(event);
       this.trimByNewest(this.store.events, 2_000, 'createdAt');
+
+      if (command.type === 'provisioning.apply') {
+        device.provisioningStatus =
+          status === CommandStatus.Acked
+            ? ProvisioningStatus.Provisioned
+            : ProvisioningStatus.Failed;
+      }
     }
 
     device.lastSeenAt = receivedAt;
@@ -533,13 +600,14 @@ export class IotIngestService {
       configurationVersion: 1,
       awsThingName: `thing-${deviceId}`,
       awsIotConnected: true,
+      hardwareUid: null,
       debugMode: {
         enabled: false,
         expiresAt: null,
         logLevel: LogLevel.Info
       },
       currentJobId: null,
-      provisioningStatus: ProvisioningStatus.Provisioned,
+      provisioningStatus: ProvisioningStatus.NotStarted,
       configuration: {
         desired: defaultConfig,
         reported: defaultConfig
@@ -681,6 +749,7 @@ export class IotIngestService {
         configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
+        hardwareUid: device.hardwareUid,
         debugEnabled: device.debugMode.enabled,
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
@@ -705,6 +774,7 @@ export class IotIngestService {
         configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
+        hardwareUid: device.hardwareUid,
         debugEnabled: device.debugMode.enabled,
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,

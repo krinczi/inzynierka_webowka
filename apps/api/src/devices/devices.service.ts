@@ -111,6 +111,7 @@ export class DevicesService {
       configurationVersion: 1,
       awsThingName: dto.awsThingName ?? null,
       awsIotConnected: false,
+      hardwareUid: null,
       debugMode: {
         enabled: false,
         expiresAt: null,
@@ -191,11 +192,12 @@ export class DevicesService {
   }
 
   async sendCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
-    const interactionCommand = dto.type.startsWith('interaction.');
+    const privilegedCommand =
+      dto.type.startsWith('interaction.') || dto.type.startsWith('provisioning.');
     const device = await this.getAuthorizedDevice(
       id,
       user,
-      interactionCommand
+      privilegedCommand
         ? [DeviceAccessRole.Owner, DeviceAccessRole.Technician]
         : [DeviceAccessRole.Owner, DeviceAccessRole.Technician, DeviceAccessRole.Operator]
     );
@@ -259,6 +261,30 @@ export class DevicesService {
     const assignment = { userId: dto.userId, deviceId: id, role: dto.role, createdAt: now };
     this.store.assignments.push(assignment);
     return assignment;
+  }
+
+  async setProvisioningState(id: string, status: ProvisioningStatus, hardwareUid?: string) {
+    await this.store.ready();
+    const device = this.store.devices.find((entry) => entry.id === id);
+    if (!device) {
+      throw new NotFoundException('Urządzenie nie istnieje.');
+    }
+
+    if (hardwareUid) {
+      const normalizedUid = hardwareUid.toUpperCase();
+      const duplicate = this.store.devices.some(
+        (entry) => entry.id !== id && entry.hardwareUid === normalizedUid
+      );
+      if (duplicate || (device.hardwareUid && device.hardwareUid !== normalizedUid)) {
+        throw new ConflictException('UID sprzętowy jest już przypisany do innego urządzenia.');
+      }
+      device.hardwareUid = normalizedUid;
+    }
+
+    device.provisioningStatus = status;
+    device.updatedAt = new Date().toISOString();
+    await this.persistDevice(device);
+    return device;
   }
 
   async getAuthorizedDevice(
@@ -334,6 +360,27 @@ export class DevicesService {
       return true;
     }
 
+    if (dto.type === 'provisioning.apply') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException('Komenda provisioning.apply wymaga obiektu value.');
+      }
+
+      const value = dto.value as Record<string, unknown>;
+      if (
+        typeof value.activationId !== 'string' ||
+        !/^[A-Za-z0-9-]{1,63}$/.test(value.activationId) ||
+        typeof value.hardwareUid !== 'string' ||
+        !/^[0-9A-Fa-f]{24}$/.test(value.hardwareUid)
+      ) {
+        throw new BadRequestException('Nieprawidłowa tożsamość komendy provisioning.apply.');
+      }
+
+      return {
+        activationId: value.activationId,
+        hardwareUid: value.hardwareUid.toUpperCase()
+      };
+    }
+
     return dto.value ?? true;
   }
 
@@ -363,6 +410,7 @@ export class DevicesService {
         configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
+        hardwareUid: device.hardwareUid,
         debugEnabled: device.debugMode.enabled,
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
@@ -389,6 +437,7 @@ export class DevicesService {
         configurationReportedAt: this.dateOrNull(device.configurationSync.reportedAt),
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
+        hardwareUid: device.hardwareUid,
         debugEnabled: device.debugMode.enabled,
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,

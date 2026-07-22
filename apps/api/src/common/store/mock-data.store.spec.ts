@@ -53,7 +53,8 @@ describe('MockDataStore', () => {
       command: { findMany: vi.fn().mockResolvedValue([]) },
       job: { findMany: vi.fn().mockResolvedValue([]) },
       jobHistory: { findMany: vi.fn().mockResolvedValue([]) },
-      firmware: { findMany: vi.fn().mockResolvedValue([]) }
+      firmware: { findMany: vi.fn().mockResolvedValue([]) },
+      provisioningToken: { findMany: vi.fn().mockResolvedValue([]) }
     } as unknown as PrismaService;
     const store = new MockDataStore(prisma);
 

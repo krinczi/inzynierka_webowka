@@ -8,7 +8,8 @@ import {
   ConnectionStatus,
   EventSeverity,
   EventStatus,
-  LogLevel
+  LogLevel,
+  ProvisioningStatus
 } from '../common/types';
 import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { IotIngestService } from './iot-ingest.service';
@@ -59,6 +60,10 @@ describe('IotIngestService', () => {
           remainingSeconds: 300,
           telemetryIntervalSeconds: 5,
           diagnosticsIntervalSeconds: 10
+        },
+        provisioning: {
+          state: 'UNPROVISIONED',
+          hardwareUid: '00112233445566778899AABB'
         }
       }
     });
@@ -75,6 +80,8 @@ describe('IotIngestService', () => {
       connectionStatus: ConnectionStatus.Online,
       firmwareVersion: '1.0.0',
       awsIotConnected: true,
+      hardwareUid: '00112233445566778899AABB',
+      provisioningStatus: ProvisioningStatus.NotStarted,
       debugMode: {
         enabled: true,
         expiresAt: expect.any(String),
@@ -89,7 +96,9 @@ describe('IotIngestService', () => {
         interactionMode: expect.objectContaining({
           enabled: true,
           logLevel: LogLevel.Debug
-        })
+        }),
+        provisioningStatus: ProvisioningStatus.NotStarted,
+        hardwareUid: '00112233445566778899AABB'
       })
     );
   });
@@ -434,6 +443,39 @@ describe('IotIngestService', () => {
       'iot.command.result',
       expect.objectContaining({ commandId: 'cmd-test-result-1', status: CommandStatus.Acked })
     );
+  });
+
+  it('marks provisioning as complete after an acknowledged device command', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const user = store.users[0];
+    device.provisioningStatus = ProvisioningStatus.InProgress;
+    store.commands.push({
+      id: 'command-provisioning-1',
+      commandId: 'cmd-provisioning-result-1',
+      deviceId: device.id,
+      type: 'provisioning.apply',
+      value: { hardwareUid: '00112233445566778899AABB' },
+      topic: `${topicPrefix}/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: user.id,
+      requestedAt: '2026-07-15T10:00:00.000Z'
+    });
+
+    await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/cmd/result`,
+      payload: {
+        deviceId: device.deviceId,
+        commandId: 'cmd-provisioning-result-1',
+        status: 'ACKED',
+        message: 'Provisioning applied and persisted'
+      },
+      receivedAt: '2026-07-15T10:00:01.000Z'
+    });
+
+    expect(device.provisioningStatus).toBe(ProvisioningStatus.Provisioned);
   });
 
   it('accepts a versioned reported configuration and marks it as applied', async () => {

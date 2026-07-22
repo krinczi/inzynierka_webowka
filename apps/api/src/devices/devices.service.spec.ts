@@ -170,6 +170,49 @@ describe('DevicesService', () => {
     expect(awsIotService.publishCommand).not.toHaveBeenCalled();
   });
 
+  it('publishes a validated provisioning command with a normalized hardware UID', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const awsIotService = {
+      publishCommand: vi.fn().mockResolvedValue({
+        sentToAws: true,
+        topic: `iot/dev/devices/${device.deviceId}/cmd`
+      })
+    } as unknown as AwsIotService;
+    const service = new DevicesService(store, awsIotService);
+
+    await service.sendCommand(
+      device.id,
+      {
+        type: 'provisioning.apply',
+        value: {
+          activationId: 'activation-test-1',
+          hardwareUid: '00112233445566778899aabb'
+        },
+        commandId: 'provisioning-test-1'
+      },
+      {
+        sub: admin.id,
+        email: admin.email,
+        systemRole: SystemRole.SystemAdmin
+      }
+    );
+
+    expect(awsIotService.publishCommand).toHaveBeenCalledWith(
+      device.deviceId,
+      expect.objectContaining({
+        commandId: 'provisioning-test-1',
+        type: 'provisioning.apply',
+        value: {
+          activationId: 'activation-test-1',
+          hardwareUid: '00112233445566778899AABB'
+        }
+      })
+    );
+  });
+
   it('rejects interaction commands from an operator', async () => {
     const store = new MockDataStore();
     await store.ready();

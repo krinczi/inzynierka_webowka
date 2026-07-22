@@ -115,6 +115,7 @@ export class MockDataStore {
         configurationVersion: 7,
         awsThingName: 'thing-stm32h753-prod-001',
         awsIotConnected: true,
+        hardwareUid: null,
         debugMode: {
           enabled: false,
           expiresAt: null,
@@ -148,6 +149,7 @@ export class MockDataStore {
         configurationVersion: 5,
         awsThingName: 'thing-stm32h753-field-014',
         awsIotConnected: false,
+        hardwareUid: null,
         debugMode: {
           enabled: true,
           expiresAt: iso(-45),
@@ -339,38 +341,51 @@ export class MockDataStore {
     }
 
     this.syncedFromPrisma = true;
-    const [devices, telemetry, events, diagnosticLogs, commands, jobs, jobHistory, firmware] =
-      await Promise.all([
-        this.prisma.device.findMany(),
-        this.prisma.telemetry.findMany({
-          orderBy: { recordedAt: 'desc' },
-          take: 5_000
-        }),
-        this.prisma.event.findMany({
-          orderBy: { createdAt: 'desc' },
-          take: 2_000
-        }),
-        this.prisma.diagnosticLog.findMany({
-          orderBy: { createdAt: 'desc' },
-          take: 500
-        }),
-        this.prisma.command.findMany({
-          orderBy: { requestedAt: 'desc' },
-          take: 1_000
-        }),
-        this.prisma.job.findMany({
-          orderBy: { createdAt: 'desc' },
-          take: 1_000
-        }),
-        this.prisma.jobHistory.findMany({
-          orderBy: { createdAt: 'desc' },
-          take: 2_000
-        }),
-        this.prisma.firmware.findMany({
-          orderBy: { createdAt: 'desc' },
-          take: 500
-        })
-      ]);
+    const [
+      devices,
+      telemetry,
+      events,
+      diagnosticLogs,
+      commands,
+      provisioningTokens,
+      jobs,
+      jobHistory,
+      firmware
+    ] = await Promise.all([
+      this.prisma.device.findMany(),
+      this.prisma.telemetry.findMany({
+        orderBy: { recordedAt: 'desc' },
+        take: 5_000
+      }),
+      this.prisma.event.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 2_000
+      }),
+      this.prisma.diagnosticLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 500
+      }),
+      this.prisma.command.findMany({
+        orderBy: { requestedAt: 'desc' },
+        take: 1_000
+      }),
+      this.prisma.provisioningToken.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 1_000
+      }),
+      this.prisma.job.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 1_000
+      }),
+      this.prisma.jobHistory.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 2_000
+      }),
+      this.prisma.firmware.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 500
+      })
+    ]);
 
     this.upsertById(
       this.devices,
@@ -386,6 +401,7 @@ export class MockDataStore {
         configurationVersion: device.configurationVersion,
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
+        hardwareUid: device.hardwareUid,
         debugMode: {
           enabled: device.debugEnabled,
           expiresAt: this.isoOrNull(device.debugExpiresAt),
@@ -476,6 +492,23 @@ export class MockDataStore {
         executedAt: this.isoOrUndefined(command.executedAt),
         requestedByUserId: command.requestedByUserId,
         requestedAt: command.requestedAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.provisioningTokens,
+      provisioningTokens.map((token) => ({
+        id: token.id,
+        deviceId: token.deviceId,
+        tokenHash: token.tokenHash,
+        tokenHint: token.tokenHint,
+        expiresAt: token.expiresAt.toISOString(),
+        maxAttempts: token.maxAttempts,
+        attempts: token.attempts,
+        lastAttemptAt: this.isoOrNull(token.lastAttemptAt),
+        nextAttemptAt: this.isoOrNull(token.nextAttemptAt),
+        consumedAt: this.isoOrNull(token.consumedAt),
+        createdByUserId: token.createdByUserId,
+        createdAt: token.createdAt.toISOString()
       }))
     );
     this.upsertById(

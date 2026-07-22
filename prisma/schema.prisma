@@ -107,6 +107,7 @@ model Device {
   configurationReportedAt DateTime?
   awsThingName         String?
   awsIotConnected      Boolean               @default(false)
+  hardwareUid          String?                @unique
   debugEnabled         Boolean               @default(false)
   debugExpiresAt       DateTime?
   debugLogLevel        LogLevel              @default(INFO)
@@ -214,10 +215,13 @@ model ConfigurationHistory {
 model ProvisioningToken {
   id              String   @id @default(uuid())
   deviceId        String
-  tokenHash       String
+  tokenHash       String   @unique
+  tokenHint       String
   expiresAt       DateTime
   maxAttempts     Int      @default(5)
   attempts        Int      @default(0)
+  lastAttemptAt   DateTime?
+  nextAttemptAt   DateTime?
   consumedAt      DateTime?
   createdByUserId String
   createdAt       DateTime @default(now())

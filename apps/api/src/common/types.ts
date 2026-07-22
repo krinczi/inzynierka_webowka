@@ -129,6 +129,7 @@ export interface DeviceRecord {
   configurationVersion: number;
   awsThingName: string | null;
   awsIotConnected: boolean;
+  hardwareUid: string | null;
   debugMode: {
     enabled: boolean;
     expiresAt: string | null;
@@ -208,10 +209,13 @@ export interface CommandRecord {
 export interface ProvisioningTokenRecord {
   id: string;
   deviceId: string;
-  token: string;
+  tokenHash: string;
+  tokenHint: string;
   expiresAt: string;
   maxAttempts: number;
   attempts: number;
+  lastAttemptAt: string | null;
+  nextAttemptAt: string | null;
   consumedAt: string | null;
   createdByUserId: string;
   createdAt: string;
