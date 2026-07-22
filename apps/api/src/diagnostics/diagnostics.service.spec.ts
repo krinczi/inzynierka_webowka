@@ -46,11 +46,10 @@ describe('DiagnosticsService', () => {
       user
     );
 
-    expect(devicesService.getAuthorizedDevice).toHaveBeenCalledWith(
-      'device-internal-1',
-      user,
-      [DeviceAccessRole.Owner, DeviceAccessRole.Technician]
-    );
+    expect(devicesService.getAuthorizedDevice).toHaveBeenCalledWith('device-internal-1', user, [
+      DeviceAccessRole.Owner,
+      DeviceAccessRole.Technician
+    ]);
     expect(devicesService.sendCommand).toHaveBeenCalledWith(
       'device-internal-1',
       {

@@ -114,8 +114,8 @@
         </button>
       </div>
       <p class="muted">
-        W tym trybie STM32 wysyła telemetrię maksymalnie co 5 s i diagnostykę co 10 s.
-        Po upływie czasu automatycznie wraca do trybu normalnego.
+        W tym trybie STM32 wysyła telemetrię maksymalnie co 5 s i diagnostykę co 10 s. Po upływie
+        czasu automatycznie wraca do trybu normalnego.
       </p>
 
       <table v-if="device.recentCommands?.length" class="data-table">
