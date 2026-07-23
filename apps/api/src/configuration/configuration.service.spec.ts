@@ -19,7 +19,7 @@ describe('ConfigurationService', () => {
     awsIotService = {
       updateDeviceShadow: vi.fn().mockResolvedValue({
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/config/desired`
+        topic: `$aws/things/${device.deviceId}/shadow/name/config/update`
       }),
       isConfigured: vi.fn().mockReturnValue({ iotEndpointConfigured: true })
     } as unknown as AwsIotService;
@@ -29,7 +29,7 @@ describe('ConfigurationService', () => {
     service = new ConfigurationService(store, devicesService, awsIotService);
   });
 
-  it('publishes a complete versioned desired configuration and marks it pending after PUBACK', async () => {
+  it('publishes a complete versioned desired state and marks it pending after PUBACK', async () => {
     const device = store.devices[0];
     const user = store.users[0];
     const previousVersion = device.configurationVersion;
@@ -85,5 +85,37 @@ describe('ConfigurationService', () => {
       )
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();
+  });
+
+  it('advances past a newer configuration version reported by the device', async () => {
+    const device = store.devices[0];
+    const user = store.users[0];
+    device.configurationVersion = 1;
+    device.configurationSync.requestVersion = 2;
+    device.configurationSync.reportedVersion = 3;
+
+    const result = await service.update(
+      device.id,
+      {
+        ...device.configuration.desired,
+        telemetry: {
+          ...device.configuration.desired.telemetry,
+          frequencySeconds: 46
+        }
+      },
+      { sub: user.id, email: user.email, systemRole: user.systemRole }
+    );
+
+    expect(awsIotService.updateDeviceShadow).toHaveBeenCalledWith(
+      device.deviceId,
+      expect.objectContaining({ configVersion: 4 })
+    );
+    expect(result).toMatchObject({
+      version: 4,
+      sync: {
+        status: ConfigurationSyncStatus.Pending,
+        requestVersion: 4
+      }
+    });
   });
 });

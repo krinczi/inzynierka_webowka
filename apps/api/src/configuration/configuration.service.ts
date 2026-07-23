@@ -7,6 +7,7 @@ import {
   ConfigurationSyncStatus,
   DeviceAccessRole,
   DeviceConfiguration,
+  DeviceRecord,
   SessionUser
 } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
@@ -57,7 +58,7 @@ export class ConfigurationService {
       throw new BadRequestException('Co najmniej jeden parametr telemetrii musi być włączony.');
     }
 
-    const nextVersion = device.configurationVersion + 1;
+    const nextVersion = this.nextConfigurationVersion(device);
     const desiredMessage = buildDesiredConfigurationMessage(device.deviceId, nextVersion, desired);
     const delivery = await this.awsIotService.updateDeviceShadow(device.deviceId, desiredMessage);
     const changedAt = new Date().toISOString();
@@ -117,5 +118,15 @@ export class ConfigurationService {
         updatedAt: new Date(device.updatedAt)
       }
     });
+  }
+
+  private nextConfigurationVersion(device: DeviceRecord) {
+    return (
+      Math.max(
+        device.configurationVersion,
+        device.configurationSync.requestVersion,
+        device.configurationSync.reportedVersion
+      ) + 1
+    );
   }
 }
