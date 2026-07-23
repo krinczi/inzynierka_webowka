@@ -16,6 +16,11 @@ Parameters:
     Type: String
     Default: stm32h753zi-
     AllowedPattern: '^[A-Za-z0-9:_-]{1,64}$'
+  ConfigurationShadowName:
+    Type: String
+    Default: config
+    Description: Name of the AWS IoT Device Shadow used for device configuration.
+    AllowedPattern: '^[A-Za-z0-9:_-]{1,64}$'
 
 Resources:
   DeviceRegistrationPolicy:
@@ -38,11 +43,13 @@ Resources:
             Resource:
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/iot/dev/devices/${!iot:Connection.Thing.ThingName}/*'
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/shadow/name/${ConfigurationShadowName}/*'
           - Effect: Allow
             Action: iot:Subscribe
             Resource:
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/iot/dev/devices/${!iot:Connection.Thing.ThingName}/*'
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/shadow/name/${ConfigurationShadowName}/*'
 
   ClaimPolicy:
     Type: AWS::IoT::Policy
@@ -262,6 +269,8 @@ Outputs:
     Value: !Ref ClaimPolicy
   DevicePolicyName:
     Value: !Ref DeviceRegistrationPolicy
+  ConfigurationShadowName:
+    Value: !Ref ConfigurationShadowName
   AllowedDevicesTableName:
     Value: !Ref AllowedDevices
   PreProvisioningHookArn:

@@ -2,6 +2,7 @@ import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { IoTClient } from '@aws-sdk/client-iot';
 import { S3Client } from '@aws-sdk/client-s3';
 import { SQSClient } from '@aws-sdk/client-sqs';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect, type IClientOptions, type MqttClient } from 'mqtt';
 
@@ -10,6 +11,7 @@ export class AwsIotService {
   readonly region = process.env.AWS_IOT_REGION ?? process.env.AWS_REGION ?? 'eu-central-1';
   readonly iotEndpoint = process.env.AWS_IOT_ENDPOINT ?? '';
   readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
+  readonly configurationShadowName = process.env.AWS_IOT_CONFIG_SHADOW_NAME ?? 'config';
   readonly mqttClientId =
     process.env.AWS_IOT_API_CLIENT_ID ?? `${process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager'}-api`;
   readonly firmwareBucket = process.env.AWS_S3_FIRMWARE_BUCKET ?? '';
@@ -34,6 +36,7 @@ export class AwsIotService {
       region: this.region,
       iotEndpointConfigured: Boolean(this.iotEndpoint),
       topicPrefix: this.topicPrefix,
+      configurationShadowName: this.configurationShadowName,
       mqttCertConfigured: Boolean(process.env.AWS_IOT_CERT_PATH && process.env.AWS_IOT_KEY_PATH),
       firmwareBucketConfigured: Boolean(this.firmwareBucket),
       telemetryQueueConfigured: Boolean(this.telemetryQueueUrl)
@@ -41,7 +44,15 @@ export class AwsIotService {
   }
 
   async updateDeviceShadow(deviceId: string, desiredState: unknown) {
-    return this.publishDeviceMessage(deviceId, 'config/desired', desiredState, true);
+    const topic = this.shadowTopicFor(deviceId, 'update');
+    const payload = {
+      state: {
+        desired: desiredState
+      },
+      clientToken: `cfg-${randomUUID()}`
+    };
+
+    return this.publishTopic(topic, payload);
   }
 
   async createIotJob(deviceId: string, document: unknown) {
@@ -54,7 +65,10 @@ export class AwsIotService {
 
   async publishDeviceMessage(deviceId: string, channel: string, payload: unknown, retain = false) {
     const topic = this.topicFor(deviceId, channel);
+    return this.publishTopic(topic, payload, retain);
+  }
 
+  private async publishTopic(topic: string, payload: unknown, retain = false) {
     if (!this.iotEndpoint) {
       return {
         sentToAws: false,
@@ -71,7 +85,7 @@ export class AwsIotService {
       const reason = error instanceof Error ? error.message : String(error);
       console.error('AWS IoT MQTT publish failed', { topic, reason });
       throw new ServiceUnavailableException(
-        'AWS IoT MQTT is temporarily unavailable. The configuration was not confirmed by the broker.'
+        'AWS IoT MQTT is temporarily unavailable. The message was not acknowledged by the broker.'
       );
     }
 
@@ -84,6 +98,10 @@ export class AwsIotService {
 
   topicFor(deviceId: string, channel: string) {
     return `${this.topicPrefix}/${deviceId}/${channel}`;
+  }
+
+  shadowTopicFor(deviceId: string, operation: string) {
+    return `$aws/things/${deviceId}/shadow/name/${this.configurationShadowName}/${operation}`;
   }
 
   private async getMqttClient() {

@@ -189,5 +189,5 @@ function requiredStatus(value: unknown) {
 }
 
 function invalid(message: string) {
-  return new BadRequestException(`Invalid config/reported payload: ${message}.`);
+  return new BadRequestException(`Invalid Device Shadow reported state: ${message}.`);
 }

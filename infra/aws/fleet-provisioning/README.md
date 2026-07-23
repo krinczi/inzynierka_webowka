@@ -28,9 +28,17 @@ aws cloudformation deploy \
   --region "$REGION" \
   --stack-name "$STACK" \
   --template-file infra/aws/fleet-provisioning/cloudformation.yaml \
-  --capabilities CAPABILITY_NAMED_IAM \
-  --parameter-overrides ClaimCertificateArn="$CLAIM_CERT_ARN"
+  --capabilities CAPABILITY_IAM \
+  --parameter-overrides \
+    ClaimCertificateArn="$CLAIM_CERT_ARN" \
+    ProvisioningTemplateName=stm32h753-fleet-template \
+    DeviceClientIdPrefix=stm32h753zi- \
+    ConfigurationShadowName=config
 ```
+
+`ConfigurationShadowName` musi odpowiadac wartosci
+`AWS_IOT_CONFIG_SHADOW_NAME` aplikacji. Domyslna wartosc obu parametrow to
+`config`.
 
 Stos tworzy minimalną politykę claim, osobną politykę urządzeń, rolę rejestracji,
 szablon Fleet Provisioning, szyfrowaną tabelę allowlist i pre-provisioning hook.
@@ -89,7 +97,8 @@ może ponownie wywołać `CreateKeysAndCertificate`.
 - certyfikat i klucz zwrócone przez AWS muszą tworzyć poprawną parę,
 - po sukcesie status urządzenia zawiera `mode=AUTO_FLEET` oraz
   `credentialState=PROVISIONED`,
-- normalna polityka urządzenia pozwala tylko na jego tematy i AWS Jobs.
+- normalna polityka urządzenia pozwala tylko na jego tematy, Named Shadow `config`
+  i AWS Jobs.
 
 ## Ograniczenie sprzętowe
 

@@ -475,19 +475,22 @@ iot/dev/devices/{deviceId}/status
 iot/dev/devices/{deviceId}/telemetry
 iot/dev/devices/{deviceId}/alerts
 iot/dev/devices/{deviceId}/diagnostics
-iot/dev/devices/{deviceId}/config/reported
-iot/dev/devices/{deviceId}/jobs/result
 ```
 
-Worker subskrybuje wildcardy `iot/dev/devices/+/...` dla wszystkich powyzszych kanalow.
+Worker subskrybuje wildcardy `iot/dev/devices/+/...` dla powyzszych kanalow oraz
+`$aws/things/+/shadow/name/config/update/documents` dla konfiguracji raportowanej.
 
 #### Wiadomosci publikowane przez aplikacje
 
 ```text
 iot/dev/devices/{deviceId}/cmd
-iot/dev/devices/{deviceId}/config/desired
-iot/dev/devices/{deviceId}/jobs
+$aws/things/{deviceId}/shadow/name/config/update
+$aws/things/{deviceId}/jobs/...
 ```
+
+Konfiguracja korzysta z natywnego Named AWS IoT Device Shadow `config`. API
+aktualizuje `state.desired`, STM publikuje `state.reported`, a worker normalizuje
+Shadow `update/documents` do wewnetrznego kontraktu ingest.
 
 ### 8.3. Kontrakt wiadomosci STM32 -> aplikacja
 
@@ -598,10 +601,10 @@ Poziomy `error`, `warn`/`warning`, `info`, `debug`, `trace` sa mapowane na LogLe
 
 #### Reported configuration
 
-Topic:
+Worker odbiera dokument Named Shadow:
 
 ```text
-iot/dev/devices/{deviceId}/config/reported
+$aws/things/{deviceId}/shadow/name/config/update/documents
 ```
 
 Parser wymaga kompletnej koperty kontraktu v1: `schemaVersion`, `requestVersion`, `configVersion`, `status`, `message` i pełnego obiektu `configuration`. Backend ponownie sprawdza zakresy, listę metryk i typy, zapisuje stan reported oraz metadane synchronizacji, tworzy zdarzenie `CONFIG_APPLIED`/`CONFIG_REJECTED` i emituje `iot.config.reported`. Dokładny kontrakt opisuje `docs/CONFIGURATION_PROTOCOL.md`.
@@ -822,7 +825,8 @@ Profesjonalny model powinien rozdzielac tozsamosci:
 
 1. Certyfikat STM32 moze laczyc sie tylko jako dane urzadzenie i publikowac/subskrybowac tylko jego topic namespace.
 2. Certyfikat workera powinien miec prawo subskrypcji tylko do kontrolowanych wildcardow i publikacji tylko wtedy, gdy jest to potrzebne.
-3. Certyfikat API powinien miec prawo publikacji tylko na topicach `cmd`, `config/desired` i `jobs` w dozwolonym namespace.
+3. Certyfikat API powinien miec prawo publikacji tylko na topicach `cmd`,
+   Named Shadow `config/update` i wymaganych operacjach serwisowych.
 4. Zadna polityka nie powinna stosowac globalnego `iot:*` i topic `#` bez ograniczenia.
 5. Certyfikaty aplikacji i STM32 powinny byc rozne; kompromitacja jednego nie daje dostepu do drugiego.
 
@@ -896,8 +900,8 @@ Zestaw Vitest obejmuje 18 testów w 5 plikach. Pokrywa między innymi:
 - wysylke komendy `set_led` i zapis Command/Event,
 - odrzucenie komendy przed publikacja, gdy uzytkownik nie ma przypisania,
 - emisje kanalu i payloadu przez `RealtimeGateway`.
-- publikację kompletnej koperty `config/desired`,
-- walidację i ingest `config/reported` oraz status synchronizacji,
+- publikację kompletnej koperty `state.desired` do Named Shadow `config`,
+- walidację `state.reported`, ingest oraz status synchronizacji,
 - odrzucenie niepełnego payloadu reported config.
 
 W tym etapie lokalnie pomyslnie przeszly:
@@ -987,9 +991,9 @@ Wszelkie ostrzezenie Prettier blokuje workflow, dlatego po zmianach kodu nalezy 
 ### 16.5. Konfiguracja
 
 1. Zmienić frequency, listę metryk, log level lub keep-alive w widoku Konfiguracja.
-2. Sprawdzić wersjonowaną kopertę na topicu `config/desired` w AWS IoT Test Client.
+2. Sprawdzić wersjonowaną kopertę w `state.desired` Named Shadow `config`.
 3. W UART potwierdzić `MQTT CONFIG: applied version=...`.
-4. Sprawdzić `config/reported` ze statusem `APPLIED` oraz zgodnymi wersjami.
+4. Sprawdzić `state.reported` ze statusem `APPLIED` oraz zgodnymi wersjami.
 5. Potwierdzić automatyczną zmianę statusu w UI z `PENDING` na `APPLIED`.
 6. Zrestartować STM32 i sprawdzić log `CONFIG: loaded version=...` oraz zachowanie interwału telemetrii.
 7. Wysłać wartość spoza zakresu i potwierdzić `REJECTED` bez utraty poprzedniego stanu.
@@ -999,10 +1003,13 @@ Wszelkie ostrzezenie Prettier blokuje workflow, dlatego po zmianach kodu nalezy 
 
 1. Aplikacja jest funkcjonalnym MVP/hybryda, a nie calkowicie przepieta produkcyjnie na repozytoria Prisma.
 2. Authentication i czesc formularzy nadal opieraja sie o `MockDataStore`; pelna trwalosc wszystkich modulow pozostaje praca rozwojowa.
-3. Published config nie korzysta z natywnego AWS Device Shadow; to wlasny topic `config/desired` i `config/reported`.
-4. Joby sa publikowane na zwyklym topicu `jobs`; nie ma jeszcze prawdziwej integracji AWS IoT Jobs.
-5. Firmware ma metadane, ale nie ma realnego uploadu S3 ani OTA do Flash STM32.
-6. `cmd/result` działa dla testowej komendy LED; pozostałe typy komend wymagają osobnej implementacji w firmware.
+3. Named Device Shadow wymaga wdrozenia aktualnej polityki AWS przed testem na
+   istniejacym certyfikacie urzadzenia.
+4. AWS IoT Jobs oraz HTTPS Flash staging sa zaimplementowane; uruchomienie
+   pobranego firmware przez bootloader pozostaje rozszerzeniem.
+5. Fleet Provisioning jest zaimplementowany, ale pelny first-boot czystej plytki
+   wymaga osobnego kontrolowanego testu.
+6. `cmd/result` obsługuje komendy LED, provisioning i czasowy tryb interakcji.
 7. MQTT worker bez endpointu przechodzi w tryb mock/SQS, co jest poprawne dla developmentu, ale nie jest testem AWS.
 8. Pelny Docker Compose wymaga dalszej konfiguracji certyfikatow i obrazu runtime dla realnego AWS na Windows.
 
@@ -1197,16 +1204,18 @@ iot/dev/devices/stm32h753zi-dev-01/status
 iot/dev/devices/stm32h753zi-dev-01/telemetry
 iot/dev/devices/stm32h753zi-dev-01/alerts
 iot/dev/devices/stm32h753zi-dev-01/diagnostics
-iot/dev/devices/stm32h753zi-dev-01/config/reported
-iot/dev/devices/stm32h753zi-dev-01/jobs/result
 ```
 
 STM32 subskrybuje:
 
 ```text
 iot/dev/devices/stm32h753zi-dev-01/cmd
-iot/dev/devices/stm32h753zi-dev-01/config/desired
-iot/dev/devices/stm32h753zi-dev-01/jobs
+$aws/things/stm32h753zi-dev-01/shadow/name/config/get/accepted
+$aws/things/stm32h753zi-dev-01/shadow/name/config/get/rejected
+$aws/things/stm32h753zi-dev-01/shadow/name/config/update/delta
+$aws/things/stm32h753zi-dev-01/shadow/name/config/update/accepted
+$aws/things/stm32h753zi-dev-01/shadow/name/config/update/rejected
+$aws/things/stm32h753zi-dev-01/jobs/...
 ```
 
 W obecnym tescie potwierdzone sa co najmniej:

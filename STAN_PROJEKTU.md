@@ -1,5 +1,10 @@
 # Stan projektu: STM32H753 IoT Manager
 
+> **Dokument archiwalny (2026-07-09).** Nie opisuje aktualnego przepływu
+> konfiguracji. Obecna implementacja korzysta z Named AWS IoT Device Shadow
+> `config`; źródłem prawdy są `README.md`, `docs/CONFIGURATION_PROTOCOL.md`
+> oraz testy automatyczne.
+
 Aktualizacja: 2026-07-09
 
 Ten plik opisuje, co w aplikacji jest już przygotowane, co działa lokalnie, co jest jeszcze mockiem oraz co trzeba zrobić, żeby przejść do realnego testu STM32H753 -> AWS IoT MQTT -> aplikacja.

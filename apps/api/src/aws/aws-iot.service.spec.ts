@@ -28,7 +28,7 @@ describe('AwsIotService MQTT timeouts', () => {
     const service = configuredService(50);
     connectMock.mockReturnValue(client);
 
-    const publishing = service.publishDeviceMessage('device-01', 'config/desired', { version: 2 });
+    const publishing = service.publishDeviceMessage('device-01', 'cmd', { commandId: 'cmd-1' });
     client.emit('close');
 
     await expect(publishing).rejects.toBeInstanceOf(ServiceUnavailableException);
@@ -48,11 +48,19 @@ describe('AwsIotService MQTT timeouts', () => {
 
     expect(Date.now() - startedAt).toBeLessThan(500);
     expect(client.publish).toHaveBeenCalledWith(
-      'iot/dev/devices/device-01/config/desired',
-      JSON.stringify({ schemaVersion: 1, configVersion: 2 }),
-      { qos: 1, retain: true },
+      '$aws/things/device-01/shadow/name/config/update',
+      expect.any(String),
+      { qos: 1, retain: false },
       expect.any(Function)
     );
+    const shadowPayload = JSON.parse(String(client.publish.mock.calls[0]?.[1])) as Record<
+      string,
+      unknown
+    >;
+    expect(shadowPayload).toMatchObject({
+      state: { desired: { schemaVersion: 1, configVersion: 2 } },
+      clientToken: expect.stringMatching(/^cfg-/)
+    });
     expect(client.end).toHaveBeenCalledWith(true);
   });
 
@@ -71,7 +79,7 @@ describe('AwsIotService MQTT timeouts', () => {
     await expect(publishing).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
-  it('completes after the broker acknowledges a retained configuration', async () => {
+  it('completes after the broker acknowledges a Device Shadow update', async () => {
     const client = new FakeMqttClient();
     client.connected = true;
     client.publish.mockImplementation((_topic, _payload, _options, callback) => callback());
@@ -82,7 +90,7 @@ describe('AwsIotService MQTT timeouts', () => {
       service.updateDeviceShadow('device-01', { schemaVersion: 1, configVersion: 2 })
     ).resolves.toMatchObject({
       sentToAws: true,
-      topic: 'iot/dev/devices/device-01/config/desired'
+      topic: '$aws/things/device-01/shadow/name/config/update'
     });
     expect(client.end).not.toHaveBeenCalled();
   });

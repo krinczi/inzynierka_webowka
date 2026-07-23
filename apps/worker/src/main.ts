@@ -1,6 +1,11 @@
 import { DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { readFileSync } from 'node:fs';
 import { connect, type IClientOptions, type MqttClient } from 'mqtt';
+import {
+  configurationShadowDocumentsTopic,
+  isConfigurationShadowDocumentsTopic,
+  normalizeConfigurationShadowDocument
+} from './configuration-shadow';
 import { loadLocalEnv } from './load-env';
 
 loadLocalEnv();
@@ -11,6 +16,7 @@ const pollIntervalMs = Number(process.env.WORKER_POLL_INTERVAL_MS ?? 5000);
 const iotEndpoint = process.env.AWS_IOT_ENDPOINT;
 const mqttClientId = process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager-worker-dev';
 const topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
+const configurationShadowName = process.env.AWS_IOT_CONFIG_SHADOW_NAME ?? 'config';
 const ingestUrl =
   process.env.IOT_INGEST_URL ??
   `${(process.env.API_INTERNAL_URL ?? 'http://localhost:3000/api').replace(/\/$/, '')}/iot-ingest/messages`;
@@ -23,7 +29,7 @@ const subscriptions = [
   `${topicPrefix}/+/alerts`,
   `${topicPrefix}/+/diagnostics`,
   `${topicPrefix}/+/cmd/result`,
-  `${topicPrefix}/+/config/reported`,
+  configurationShadowDocumentsTopic(configurationShadowName),
   `${topicPrefix}/+/jobs/result`
 ];
 
@@ -121,8 +127,21 @@ function startMqttWorker() {
       return;
     }
 
-    void postIngest(topic, parsed)
-      .then(() => console.log('AWS IoT MQTT message forwarded to backend', { topic }))
+    const normalized = isConfigurationShadowDocumentsTopic(topic, configurationShadowName)
+      ? normalizeConfigurationShadowDocument(topic, parsed, topicPrefix, configurationShadowName)
+      : { topic, payload: parsed };
+    if (!normalized) {
+      console.log('AWS IoT configuration Shadow update has no reported state yet', { topic });
+      return;
+    }
+
+    void postIngest(normalized.topic, normalized.payload)
+      .then(() =>
+        console.log('AWS IoT MQTT message forwarded to backend', {
+          topic: normalized.topic,
+          sourceTopic: topic
+        })
+      )
       .catch((error) => {
         console.error('Failed to forward MQTT message to backend', {
           topic,

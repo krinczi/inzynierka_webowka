@@ -49,7 +49,7 @@ W trybie demo API korzysta z danych mock (`APP_DATA_MODE=mock`), a PostgreSQL je
 - Telemetria z filtrowaniem i wykresami ECharts.
 - Alarmy i zdarzenia z poziomami `INFO`, `WARNING`, `ALARM`, `CRITICAL`.
 - Logi diagnostyczne oraz czasowy tryb debug.
-- Konfiguracja desired/reported przygotowana pod AWS IoT Device Shadow.
+- Natywny Named AWS IoT Device Shadow `config` z przepływem desired/reported.
 - Provisioning z jednorazowym tokenem aktywacyjnym i limitem prób.
 - AWS IoT Jobs, retry, statusy i metadane firmware/S3.
 - Worker pod odbiór wiadomości z SQS.

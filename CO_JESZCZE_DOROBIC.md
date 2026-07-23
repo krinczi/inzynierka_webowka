@@ -1,5 +1,9 @@
 # Co jeszcze dorobic w projekcie
 
+> Uwaga: to historyczna lista planistyczna. Aktualna implementacja konfiguracji
+> korzysta z Named AWS IoT Device Shadow `config`, a nie z wlasnych topicow
+> `config/desired` i `config/reported`.
+
 Aktualizacja: 2026-07-09
 
 Ten plik jest praktyczna lista rzeczy, ktore zostaly po obecnym etapie. Projekt ma juz aplikacje full-stack, widoki, mock store, Docker, backend, worker oraz MVP integracji AWS IoT MQTT. Ponizsze punkty mowia, co trzeba jeszcze dopracowac, zeby projekt byl gotowy do realnego testu ze STM32H753 i do bardziej profesjonalnego oddania/pokazania.

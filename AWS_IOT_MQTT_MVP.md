@@ -1,5 +1,10 @@
 # AWS IoT MQTT MVP
 
+> Uwaga: dokument opisuje historyczny etap MVP. Konfiguracja zostala przeniesiona
+> z wlasnych topicow `config/desired` i `config/reported` do Named AWS IoT Device
+> Shadow `config`. Aktualny kontrakt znajduje sie w
+> `docs/CONFIGURATION_PROTOCOL.md`.
+
 Aktualizacja: 2026-07-09
 
 Ten etap dodaje minimalny most:

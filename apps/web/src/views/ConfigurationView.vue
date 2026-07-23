@@ -18,7 +18,7 @@
           </select>
         </label>
         <span v-if="configuration" class="metric-chip">v{{ configuration.version }}</span>
-        <span v-if="configuration?.shadowSync" class="metric-chip">AWS IoT MQTT</span>
+        <span v-if="configuration?.shadowSync" class="metric-chip">AWS Device Shadow</span>
         <StatusBadge v-if="configuration?.sync" :label="configuration.sync.status" />
       </div>
       <div v-if="configuration?.sync" class="form-row">

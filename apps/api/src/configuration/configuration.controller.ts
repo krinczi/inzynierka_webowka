@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Put, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -24,6 +24,7 @@ export class ConfigurationController {
   }
 
   @Put('devices/:deviceId')
+  @HttpCode(HttpStatus.ACCEPTED)
   update(
     @Param('deviceId') deviceId: string,
     @Body() dto: UpdateConfigurationDto,
