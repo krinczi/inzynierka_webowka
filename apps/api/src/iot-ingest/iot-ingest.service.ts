@@ -576,6 +576,15 @@ export class IotIngestService {
     await this.store.ready();
     const existing = this.store.devices.find((device) => device.deviceId === deviceId);
     if (existing) {
+      /*
+       * Older ingest builds synthesized "thing-${deviceId}", while Fleet
+       * Provisioning registers the Thing under the device/client identifier.
+       * Repair only that legacy synthetic value and preserve explicitly
+       * configured custom Thing names.
+       */
+      if (existing.awsThingName === `thing-${deviceId}`) {
+        existing.awsThingName = deviceId;
+      }
       return existing;
     }
 
@@ -600,7 +609,7 @@ export class IotIngestService {
       firmwareVersion:
         typeof payload.firmwareVersion === 'string' ? payload.firmwareVersion : '0.0.0',
       configurationVersion: 1,
-      awsThingName: `thing-${deviceId}`,
+      awsThingName: deviceId,
       awsIotConnected: true,
       hardwareUid: null,
       debugMode: {

@@ -58,8 +58,9 @@ export class JobsService {
       DeviceAccessRole.Technician,
       DeviceAccessRole.Operator
     ]);
+    const createdByUserId = await this.ensurePersistentUser(user);
     if (dto.type === 'FIRMWARE_UPDATE') {
-      return this.createFirmwareUpdate(dto, user, device);
+      return this.createFirmwareUpdate(dto, createdByUserId, device);
     }
 
     const now = new Date().toISOString();
@@ -74,7 +75,7 @@ export class JobsService {
       checksum: dto.checksum,
       integrityStatus: FirmwareIntegrityStatus.Pending,
       retryCount: 0,
-      createdByUserId: user.sub,
+      createdByUserId,
       createdAt: now,
       updatedAt: now
     };
@@ -98,11 +99,8 @@ export class JobsService {
       firmwareVersion: dto.firmwareVersion,
       checksum: dto.checksum
     });
-    await Promise.all([
-      this.persistJob(job),
-      this.persistHistory(history),
-      this.persistDeviceJobState(device)
-    ]);
+    await this.persistJob(job);
+    await Promise.all([this.persistHistory(history), this.persistDeviceJobState(device)]);
 
     return job;
   }
@@ -149,7 +147,7 @@ export class JobsService {
 
     const execution = await this.awsIotService.describeFirmwareJob(
       job.awsJobId,
-      device.awsThingName ?? device.deviceId
+      this.awsThingName(device)
     );
     if (!execution?.status) {
       return job;
@@ -194,7 +192,11 @@ export class JobsService {
     return job;
   }
 
-  private async createFirmwareUpdate(dto: CreateJobDto, user: SessionUser, device: DeviceRecord) {
+  private async createFirmwareUpdate(
+    dto: CreateJobDto,
+    createdByUserId: string,
+    device: DeviceRecord
+  ) {
     await this.store.ready();
     const firmware = this.store.firmware.find((entry) => entry.id === dto.firmwareId);
     if (!firmware) {
@@ -221,7 +223,7 @@ export class JobsService {
     const id = randomUUID();
     const awsJobId = `ota-${id}`;
     const awsResult = await this.awsIotService.createFirmwareIotJob({
-      thingName: device.awsThingName ?? device.deviceId,
+      thingName: this.awsThingName(device),
       awsJobId,
       s3Key: firmware.s3Key,
       imageVersion: firmware.imageVersion,
@@ -242,7 +244,7 @@ export class JobsService {
       checksum: firmware.checksum,
       integrityStatus: FirmwareIntegrityStatus.Valid,
       retryCount: 0,
-      createdByUserId: user.sub,
+      createdByUserId,
       createdAt: now,
       updatedAt: now
     };
@@ -258,11 +260,8 @@ export class JobsService {
     this.store.jobHistory.push(history);
     device.currentJobId = job.id;
     device.updatedAt = now;
-    await Promise.all([
-      this.persistJob(job),
-      this.persistHistory(history),
-      this.persistDeviceJobState(device)
-    ]);
+    await this.persistJob(job);
+    await Promise.all([this.persistHistory(history), this.persistDeviceJobState(device)]);
     return job;
   }
 
@@ -281,6 +280,48 @@ export class JobsService {
     if (phase.includes('INSTALL') || phase.includes('SWAP')) return JobStatus.Installing;
     if (phase.includes('TRIAL')) return JobStatus.Trial;
     return JobStatus.InProgress;
+  }
+
+  private awsThingName(device: DeviceRecord) {
+    const configured = device.awsThingName?.trim();
+
+    if (!configured || configured === `thing-${device.deviceId}`) {
+      return device.deviceId;
+    }
+    return configured;
+  }
+
+  private async ensurePersistentUser(user: SessionUser) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return user.sub;
+    }
+
+    const sourceUser =
+      this.store.users.find((entry) => entry.id === user.sub) ??
+      this.store.users.find((entry) => entry.email === user.email.toLowerCase());
+    if (!sourceUser) {
+      throw new BadRequestException('Użytkownik sesji nie istnieje w magazynie aplikacji.');
+    }
+
+    const persistentUser = await this.prisma.user.upsert({
+      where: { email: sourceUser.email },
+      create: {
+        id: sourceUser.id,
+        email: sourceUser.email,
+        name: sourceUser.name,
+        passwordHash: sourceUser.passwordHash,
+        systemRole: sourceUser.systemRole,
+        refreshTokenHash: sourceUser.refreshTokenHash ?? null,
+        createdAt: new Date(sourceUser.createdAt)
+      },
+      update: {
+        name: sourceUser.name,
+        systemRole: sourceUser.systemRole
+      },
+      select: { id: true }
+    });
+
+    return persistentUser.id;
   }
 
   private progressFor(status: JobStatus) {

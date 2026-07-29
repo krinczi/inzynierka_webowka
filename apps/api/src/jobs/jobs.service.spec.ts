@@ -12,6 +12,7 @@ import {
   SystemRole
 } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { JobsService } from './jobs.service';
 
 describe('JobsService firmware OTA', () => {
@@ -80,8 +81,19 @@ describe('JobsService firmware OTA', () => {
 
   beforeEach(() => {
     device.currentJobId = null;
+    device.awsThingName = 'stm32h753zi-dev-01';
     store = {
       ready: vi.fn().mockResolvedValue(undefined),
+      users: [
+        {
+          id: user.sub,
+          email: user.email,
+          name: 'Administrator',
+          passwordHash: 'password-hash',
+          systemRole: user.systemRole,
+          createdAt: new Date().toISOString()
+        }
+      ],
       devices: [device],
       firmware: [{ ...firmware }],
       jobs: [],
@@ -127,6 +139,78 @@ describe('JobsService firmware OTA', () => {
       firmwareId: firmware.id,
       awsJobId: 'ota-aws-job-id'
     });
+  });
+
+  it('normalizes a legacy synthetic Thing name before creating an OTA job', async () => {
+    device.awsThingName = `thing-${device.deviceId}`;
+    const service = new JobsService(store, devices, aws);
+
+    await service.create(
+      {
+        deviceId: device.id,
+        type: 'FIRMWARE_UPDATE',
+        firmwareId: firmware.id
+      },
+      user
+    );
+
+    expect(aws.createFirmwareIotJob).toHaveBeenCalledWith(
+      expect.objectContaining({ thingName: device.deviceId })
+    );
+  });
+
+  it('persists the parent job before its history record', async () => {
+    let parentPersisted = false;
+    let userPersisted = false;
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(true),
+      user: {
+        upsert: vi.fn().mockImplementation(async () => {
+          userPersisted = true;
+          return { id: 'persistent-admin-id' };
+        })
+      },
+      job: {
+        upsert: vi.fn().mockImplementation(async () => {
+          if (!userPersisted) {
+            throw new Error('Job persisted before its creator');
+          }
+          await Promise.resolve();
+          parentPersisted = true;
+        })
+      },
+      jobHistory: {
+        upsert: vi.fn().mockImplementation(async () => {
+          if (!parentPersisted) {
+            throw new Error('JobHistory persisted before Job');
+          }
+        })
+      },
+      device: {
+        update: vi.fn().mockResolvedValue(undefined)
+      }
+    } as unknown as PrismaService;
+    const service = new JobsService(store, devices, aws, prisma);
+
+    await expect(
+      service.create(
+        {
+          deviceId: device.id,
+          type: 'FIRMWARE_UPDATE',
+          firmwareId: firmware.id
+        },
+        user
+      )
+    ).resolves.toMatchObject({ awsJobId: 'ota-aws-job-id' });
+
+    expect(prisma.user.upsert).toHaveBeenCalledOnce();
+    expect(prisma.job.upsert).toHaveBeenCalledOnce();
+    expect(prisma.job.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ createdByUserId: 'persistent-admin-id' })
+      })
+    );
+    expect(prisma.jobHistory.upsert).toHaveBeenCalledOnce();
   });
 
   it('refuses deployment of a package that was validated but not uploaded', async () => {

@@ -77,6 +77,7 @@ describe('IotIngestService', () => {
     });
     expect(device).toMatchObject({
       name: 'STM32H753 stm32-001',
+      awsThingName: 'stm32-001',
       connectionStatus: ConnectionStatus.Online,
       firmwareVersion: '1.0.0',
       awsIotConnected: true,
@@ -101,6 +102,21 @@ describe('IotIngestService', () => {
         hardwareUid: '00112233445566778899AABB'
       })
     );
+  });
+
+  it('repairs the legacy synthetic AWS Thing name during ingest', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices[0];
+    device.deviceId = 'stm32-legacy';
+    device.awsThingName = 'thing-stm32-legacy';
+
+    await service.ingest({
+      topic: `${topicPrefix}/stm32-legacy/status`,
+      payload: { state: 'online' }
+    });
+
+    expect(device.awsThingName).toBe('stm32-legacy');
   });
 
   it('ingests telemetry with STM aliases and numeric strings', async () => {
