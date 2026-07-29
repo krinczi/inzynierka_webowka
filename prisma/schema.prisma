@@ -61,16 +61,28 @@ enum LogLevel {
 
 enum JobStatus {
   QUEUED
+  DOWNLOADING
+  INSTALLING
+  TRIAL
   IN_PROGRESS
   SUCCEEDED
   FAILED
   RETRYING
+  ROLLED_BACK
+  REJECTED
+  CANCELED
+  TIMED_OUT
 }
 
 enum FirmwareIntegrityStatus {
   PENDING
   VALID
   INVALID
+}
+
+enum FirmwareStorageStatus {
+  VALIDATED
+  UPLOADED
 }
 
 model User {
@@ -235,9 +247,12 @@ model ProvisioningToken {
 model Job {
   id              String                  @id @default(uuid())
   deviceId        String
+  firmwareId      String?
+  awsJobId        String?                 @unique
   type            String
   status          JobStatus               @default(QUEUED)
   progressPercent Int                     @default(0)
+  otaPhase        String?
   s3Key           String?
   firmwareVersion String?
   checksum        String?
@@ -249,6 +264,7 @@ model Job {
 
   device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
   createdBy       User   @relation(fields: [createdByUserId], references: [id])
+  firmware        Firmware? @relation(fields: [firmwareId], references: [id], onDelete: Restrict)
   history         JobHistory[]
 
   @@index([deviceId, status, createdAt])
@@ -265,11 +281,16 @@ model JobHistory {
 }
 
 model Firmware {
-  id        String   @id @default(uuid())
-  version   String   @unique
-  fileName  String
-  sizeBytes Int
-  checksum  String
-  s3Key     String
-  createdAt DateTime @default(now())
+  id                    String                @id @default(uuid())
+  version               String                @unique
+  imageVersion          Int?                  @unique
+  fileName              String
+  sizeBytes             Int
+  checksum              String
+  payloadChecksum       String                @default("")
+  signingKeyFingerprint String                @default("")
+  s3Key                 String?
+  storageStatus         FirmwareStorageStatus @default(VALIDATED)
+  createdAt             DateTime              @default(now())
+  jobs                  Job[]
 }

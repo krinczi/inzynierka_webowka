@@ -1,7 +1,13 @@
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
-import { IoTClient } from '@aws-sdk/client-iot';
-import { S3Client } from '@aws-sdk/client-s3';
+import {
+  CreateJobCommand,
+  DescribeJobExecutionCommand,
+  DescribeThingCommand,
+  IoTClient
+} from '@aws-sdk/client-iot';
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { SQSClient } from '@aws-sdk/client-sqs';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect, type IClientOptions, type MqttClient } from 'mqtt';
@@ -39,8 +45,141 @@ export class AwsIotService {
       configurationShadowName: this.configurationShadowName,
       mqttCertConfigured: Boolean(process.env.AWS_IOT_CERT_PATH && process.env.AWS_IOT_KEY_PATH),
       firmwareBucketConfigured: Boolean(this.firmwareBucket),
+      firmwareDistributionConfigured: this.isFirmwareDistributionConfigured(),
       telemetryQueueConfigured: Boolean(this.telemetryQueueUrl)
     };
+  }
+
+  isFirmwareDistributionConfigured() {
+    return Boolean(this.firmwareBucket);
+  }
+
+  async uploadFirmwareArtifact(input: { key: string; body: Buffer; checksumSha256: string }) {
+    if (!this.firmwareBucket) {
+      return {
+        uploaded: false,
+        key: input.key
+      };
+    }
+
+    try {
+      await this.s3.send(
+        new PutObjectCommand({
+          Bucket: this.firmwareBucket,
+          Key: input.key,
+          Body: input.body,
+          ContentType: 'application/octet-stream',
+          ChecksumSHA256: Buffer.from(input.checksumSha256, 'hex').toString('base64'),
+          Metadata: {
+            packageFormat: 'OTA3'
+          }
+        })
+      );
+      return {
+        uploaded: true,
+        key: input.key
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS S3 firmware upload failed', { key: input.key, reason });
+      throw new ServiceUnavailableException(
+        'Magazyn firmware S3 jest chwilowo niedostępny. Pakiet nie został zapisany.'
+      );
+    }
+  }
+
+  async createFirmwareIotJob(input: {
+    thingName: string;
+    awsJobId: string;
+    s3Key: string;
+    imageVersion: number;
+    packageSize: number;
+    packageSha256: string;
+  }) {
+    if (!this.firmwareBucket) {
+      throw new ServiceUnavailableException(
+        'AWS_S3_FIRMWARE_BUCKET nie jest skonfigurowany. Pakiet nie może zostać wdrożony.'
+      );
+    }
+
+    try {
+      const thing = await this.iot.send(
+        new DescribeThingCommand({
+          thingName: input.thingName
+        })
+      );
+      if (!thing.thingArn) {
+        throw new Error(`AWS IoT Thing ${input.thingName} nie ma ARN.`);
+      }
+
+      const artifactUrl = await getSignedUrl(
+        this.s3,
+        new GetObjectCommand({
+          Bucket: this.firmwareBucket,
+          Key: input.s3Key
+        }),
+        {
+          expiresIn: 3600
+        }
+      );
+      const document = {
+        schemaVersion: 1,
+        operation: 'stage-file',
+        mode: 'download',
+        artifact: {
+          artifactType: 'firmware',
+          version: input.imageVersion,
+          url: artifactUrl,
+          size: input.packageSize,
+          sha256: input.packageSha256
+        }
+      };
+
+      const response = await this.iot.send(
+        new CreateJobCommand({
+          jobId: input.awsJobId,
+          targets: [thing.thingArn],
+          targetSelection: 'SNAPSHOT',
+          description: `Signed STM32H753 firmware v${input.imageVersion}`,
+          document: JSON.stringify(document),
+          timeoutConfig: {
+            inProgressTimeoutInMinutes: 10
+          }
+        })
+      );
+
+      return {
+        sentToAws: true,
+        awsJobId: response.jobId ?? input.awsJobId,
+        jobArn: response.jobArn
+      };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT firmware job creation failed', {
+        awsJobId: input.awsJobId,
+        thingName: input.thingName,
+        reason
+      });
+      throw new ServiceUnavailableException(
+        'Nie udało się utworzyć AWS IoT Job. Pakiet pozostaje bezpiecznie zapisany w S3.'
+      );
+    }
+  }
+
+  async describeFirmwareJob(awsJobId: string, thingName: string) {
+    try {
+      const response = await this.iot.send(
+        new DescribeJobExecutionCommand({
+          jobId: awsJobId,
+          thingName
+        })
+      );
+      return response.execution ?? null;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT job status refresh failed', { awsJobId, thingName, reason });
+      throw new ServiceUnavailableException('Nie udało się pobrać bieżącego statusu AWS IoT Job.');
+    }
   }
 
   async updateDeviceShadow(deviceId: string, desiredState: unknown) {

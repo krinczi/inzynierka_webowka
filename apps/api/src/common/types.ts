@@ -58,16 +58,28 @@ export enum LogLevel {
 
 export enum JobStatus {
   Queued = 'QUEUED',
+  Downloading = 'DOWNLOADING',
+  Installing = 'INSTALLING',
+  Trial = 'TRIAL',
   InProgress = 'IN_PROGRESS',
   Succeeded = 'SUCCEEDED',
   Failed = 'FAILED',
-  Retrying = 'RETRYING'
+  Retrying = 'RETRYING',
+  RolledBack = 'ROLLED_BACK',
+  Rejected = 'REJECTED',
+  Canceled = 'CANCELED',
+  TimedOut = 'TIMED_OUT'
 }
 
 export enum FirmwareIntegrityStatus {
   Pending = 'PENDING',
   Valid = 'VALID',
   Invalid = 'INVALID'
+}
+
+export enum FirmwareStorageStatus {
+  Validated = 'VALIDATED',
+  Uploaded = 'UPLOADED'
 }
 
 export enum ConfigurationSyncStatus {
@@ -227,6 +239,9 @@ export interface JobRecord {
   type: 'FIRMWARE_UPDATE' | 'SERVICE_OPERATION' | 'CONFIG_SYNC' | 'REBOOT';
   status: JobStatus;
   progressPercent: number;
+  firmwareId?: string;
+  awsJobId?: string;
+  otaPhase?: string;
   s3Key?: string;
   firmwareVersion?: string;
   checksum?: string;
@@ -248,9 +263,13 @@ export interface JobHistoryRecord {
 export interface FirmwareRecord {
   id: string;
   version: string;
+  imageVersion: number;
   fileName: string;
   sizeBytes: number;
   checksum: string;
-  s3Key: string;
+  payloadChecksum: string;
+  signingKeyFingerprint: string;
+  s3Key?: string;
+  storageStatus: FirmwareStorageStatus;
   createdAt: string;
 }

@@ -1,4 +1,4 @@
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsOptional, IsString, ValidateIf } from 'class-validator';
 import { JobRecord } from '../../common/types';
 
 export class CreateJobDto {
@@ -7,6 +7,10 @@ export class CreateJobDto {
 
   @IsEnum(['FIRMWARE_UPDATE', 'SERVICE_OPERATION', 'CONFIG_SYNC', 'REBOOT'])
   type!: JobRecord['type'];
+
+  @ValidateIf((dto: CreateJobDto) => dto.type === 'FIRMWARE_UPDATE')
+  @IsString()
+  firmwareId?: string;
 
   @IsOptional()
   @IsString()

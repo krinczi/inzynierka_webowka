@@ -19,6 +19,7 @@ import {
   EventStatus,
   FirmwareIntegrityStatus,
   FirmwareRecord,
+  FirmwareStorageStatus,
   JobHistoryRecord,
   JobRecord,
   JobStatus,
@@ -292,9 +293,10 @@ export class MockDataStore {
         type: 'FIRMWARE_UPDATE',
         status: JobStatus.InProgress,
         progressPercent: 64,
-        s3Key: 'firmware/stm32h753/1.4.3.bin',
-        firmwareVersion: '1.4.3',
-        checksum: 'sha256:2be2d0aa-demo',
+        otaPhase: 'DOWNLOADING',
+        s3Key: 'firmware/stm32h753/v1/inzynierkastm-v1.ota.bin',
+        firmwareVersion: '1',
+        checksum: 'sha256:34041a66294cb111571cd9d2069963f05596f0f0cfdcc7da3e146a83b8571e76',
         integrityStatus: FirmwareIntegrityStatus.Pending,
         retryCount: 0,
         createdByUserId: adminId,
@@ -323,11 +325,15 @@ export class MockDataStore {
     this.firmware = [
       {
         id: randomUUID(),
-        version: '1.4.3',
-        fileName: 'stm32h753-1.4.3.bin',
-        sizeBytes: 2_621_440,
-        checksum: 'sha256:2be2d0aa-demo',
-        s3Key: 'firmware/stm32h753/1.4.3.bin',
+        version: '1',
+        imageVersion: 1,
+        fileName: 'inzynierkastm-v1.ota.bin',
+        sizeBytes: 329_980,
+        checksum: 'sha256:34041a66294cb111571cd9d2069963f05596f0f0cfdcc7da3e146a83b8571e76',
+        payloadChecksum: 'sha256:60583f4daa4505aeca54f3c410828e03cd48a74d26c2e029be81207c0a480162',
+        signingKeyFingerprint: 'be183920037d48464c18291a2174776f74420c8c0c1ba764b0de9e35bd7dab67',
+        s3Key: 'firmware/stm32h753/v1/inzynierkastm-v1.ota.bin',
+        storageStatus: FirmwareStorageStatus.Uploaded,
         createdAt: iso(60)
       }
     ];
@@ -519,6 +525,9 @@ export class MockDataStore {
         type: job.type as JobRecord['type'],
         status: job.status as JobStatus,
         progressPercent: job.progressPercent,
+        firmwareId: job.firmwareId ?? undefined,
+        awsJobId: job.awsJobId ?? undefined,
+        otaPhase: job.otaPhase ?? undefined,
         s3Key: job.s3Key ?? undefined,
         firmwareVersion: job.firmwareVersion ?? undefined,
         checksum: job.checksum ?? undefined,
@@ -544,10 +553,14 @@ export class MockDataStore {
       firmware.map((entry) => ({
         id: entry.id,
         version: entry.version,
+        imageVersion: (entry.imageVersion ?? Number.parseInt(entry.version, 10)) || 0,
         fileName: entry.fileName,
         sizeBytes: entry.sizeBytes,
         checksum: entry.checksum,
-        s3Key: entry.s3Key,
+        payloadChecksum: entry.payloadChecksum || 'sha256:legacy-unverified',
+        signingKeyFingerprint: entry.signingKeyFingerprint || 'legacy-unverified',
+        s3Key: entry.s3Key ?? undefined,
+        storageStatus: entry.storageStatus as FirmwareStorageStatus,
         createdAt: entry.createdAt.toISOString()
       }))
     );

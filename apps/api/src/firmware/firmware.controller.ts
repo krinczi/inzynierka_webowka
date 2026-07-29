@@ -1,13 +1,30 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Post,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Roles } from '../common/decorators/roles.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
-import { CreateFirmwareDto } from './dto/create-firmware.dto';
+import { RolesGuard } from '../common/guards/roles.guard';
+import { SystemRole } from '../common/types';
 import { FirmwareService } from './firmware.service';
+
+interface UploadedFirmwareFile {
+  originalname: string;
+  buffer: Buffer;
+  size: number;
+}
 
 @ApiTags('firmware')
 @ApiBearerAuth()
 @Controller('firmware')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class FirmwareController {
   constructor(private readonly firmwareService: FirmwareService) {}
 
@@ -16,8 +33,39 @@ export class FirmwareController {
     return this.firmwareService.list();
   }
 
-  @Post()
-  create(@Body() dto: CreateFirmwareDto) {
-    return this.firmwareService.create(dto);
+  @Get('trust-anchor')
+  trustAnchor() {
+    return this.firmwareService.trustAnchorInfo();
+  }
+
+  @Post('upload')
+  @Roles(SystemRole.SystemAdmin)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: {
+        files: 1,
+        fileSize: 512 * 1024
+      }
+    })
+  )
+  @ApiOperation({ summary: 'Validate and upload a signed STM32H753 OTA3 package' })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['file'],
+      properties: {
+        file: {
+          type: 'string',
+          format: 'binary'
+        }
+      }
+    }
+  })
+  upload(@UploadedFile() file?: UploadedFirmwareFile) {
+    if (!file?.buffer?.length) {
+      throw new BadRequestException('Wybierz podpisany plik .ota.bin.');
+    }
+    return this.firmwareService.upload(file);
   }
 }

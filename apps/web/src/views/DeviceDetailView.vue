@@ -42,6 +42,54 @@
     <section class="panel">
       <div class="panel-header">
         <div>
+          <h2>Aktualizacja OTA</h2>
+          <p class="muted">Podpisany firmware, trial boot i automatyczny rollback.</p>
+        </div>
+        <RouterLink class="primary-button" to="/firmware">
+          <i class="pi pi-upload" />
+          Wybierz wydanie
+        </RouterLink>
+      </div>
+      <div v-if="device.currentJob" class="job-row">
+        <div class="job-row-header">
+          <div>
+            <strong>{{ device.currentJob.type }}</strong>
+            <p class="muted">
+              Firmware v{{ device.currentJob.firmwareVersion ?? '—' }} ·
+              {{ device.currentJob.otaPhase ?? 'oczekiwanie' }}
+            </p>
+          </div>
+          <StatusBadge :label="device.currentJob.status" />
+        </div>
+        <div class="job-progress">
+          <span :style="{ width: `${device.currentJob.progressPercent}%` }" />
+        </div>
+      </div>
+      <p v-else class="empty-state">Urządzenie nie ma aktywnej aktualizacji.</p>
+
+      <table v-if="device.recentJobs?.length" class="data-table">
+        <thead>
+          <tr>
+            <th>Wersja</th>
+            <th>Status</th>
+            <th>Faza</th>
+            <th>Utworzono</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="job in device.recentJobs" :key="job.id">
+            <td>{{ job.firmwareVersion ?? '—' }}</td>
+            <td><StatusBadge :label="job.status" /></td>
+            <td>{{ job.otaPhase ?? '—' }}</td>
+            <td>{{ new Date(job.createdAt).toLocaleString() }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div>
           <h2>Komenda testowa STM32</h2>
           <p class="muted">Publikacja na topic MQTT urządzenia: <strong>cmd</strong>.</p>
         </div>

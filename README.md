@@ -7,7 +7,7 @@ Aplikacja full-stack do zarządzania urządzeniami IoT STM32H753. Repo zawiera b
 1. Skopiuj konfigurację:
 
 ```bash
-cp .env .env
+cp .env.example .env
 ```
 
 2. Zainstaluj zależności:
@@ -15,6 +15,7 @@ cp .env .env
 ```bash
 npm install
 npm run prisma:generate
+npm run prisma:push
 ```
 
 3. Uruchom aplikację:
@@ -51,7 +52,7 @@ W trybie demo API korzysta z danych mock (`APP_DATA_MODE=mock`), a PostgreSQL je
 - Logi diagnostyczne oraz czasowy tryb debug.
 - Natywny Named AWS IoT Device Shadow `config` z przepływem desired/reported.
 - Provisioning z jednorazowym tokenem aktywacyjnym i limitem prób.
-- AWS IoT Jobs, retry, statusy i metadane firmware/S3.
+- Pełne OTA: walidacja podpisanego OTA3, S3, reserved AWS IoT Jobs, trial boot i rollback.
 - Worker pod odbiór wiadomości z SQS.
 - Docker Compose dla frontend, backend, worker i PostgreSQL.
 - CI z lintingiem, type-checkiem, testami, buildem i obrazami Docker.
@@ -71,6 +72,8 @@ npm run prisma:migrate
 Szczegółowy kontrakt konfiguracji urządzenia, zapis Flash i scenariusz testu E2E opisuje dokument [docs/CONFIGURATION_PROTOCOL.md](docs/CONFIGURATION_PROTOCOL.md).
 
 Kontrakt alarmów, diagnostyki, zasady throttlingu i test reconnect opisuje dokument [docs/EVENTS_DIAGNOSTICS_PROTOCOL.md](docs/EVENTS_DIAGNOSTICS_PROTOCOL.md).
+
+Walidację podpisanego firmware, upload S3, tworzenie AWS IoT Jobs i statusy OTA opisuje dokument [docs/OTA_MANAGEMENT.md](docs/OTA_MANAGEMENT.md).
 
 ## Zmienne środowiskowe
 

@@ -80,6 +80,10 @@ export class DevicesService {
       recentCommands: this.store.commands
         .filter((command) => command.deviceId === id)
         .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt))
+        .slice(0, 8),
+      recentJobs: this.store.jobs
+        .filter((job) => job.deviceId === id)
+        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
         .slice(0, 8)
     };
   }

@@ -33,4 +33,9 @@ export class JobsController {
   retry(@Param('id') id: string, @CurrentUser() user: SessionUser) {
     return this.jobsService.retry(id, user);
   }
+
+  @Post(':id/refresh')
+  refresh(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.jobsService.refresh(id, user);
+  }
 }

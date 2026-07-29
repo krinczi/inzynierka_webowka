@@ -547,7 +547,9 @@ export class IotIngestService {
   ) {
     const device = await this.getOrCreateDevice(deviceId, payload);
     const jobId = typeof payload.jobId === 'string' ? payload.jobId : device.currentJobId;
-    const job = jobId ? this.store.jobs.find((entry) => entry.id === jobId) : null;
+    const job = jobId
+      ? this.store.jobs.find((entry) => entry.id === jobId || entry.awsJobId === jobId)
+      : null;
 
     if (job) {
       job.status = this.jobStatus(payload.status);
@@ -700,10 +702,17 @@ export class IotIngestService {
 
   private jobStatus(value: unknown) {
     const status = String(value ?? '').toLowerCase();
+    if (status === 'downloading') return JobStatus.Downloading;
+    if (status === 'installing') return JobStatus.Installing;
+    if (status === 'trial') return JobStatus.Trial;
     if (status === 'in_progress' || status === 'inprogress') return JobStatus.InProgress;
     if (status === 'succeeded' || status === 'success') return JobStatus.Succeeded;
     if (status === 'failed' || status === 'error') return JobStatus.Failed;
     if (status === 'retrying') return JobStatus.Retrying;
+    if (status === 'rolled_back' || status === 'rollback') return JobStatus.RolledBack;
+    if (status === 'rejected') return JobStatus.Rejected;
+    if (status === 'canceled') return JobStatus.Canceled;
+    if (status === 'timed_out') return JobStatus.TimedOut;
     return JobStatus.Queued;
   }
 

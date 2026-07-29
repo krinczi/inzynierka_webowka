@@ -15,14 +15,44 @@ const props = defineProps<{
 const toneClass = computed(() => {
   const value = props.label.toUpperCase();
   if (
-    ['ONLINE', 'ACTIVE', 'SUCCEEDED', 'PROVISIONED', 'RESOLVED', 'VALID', 'APPLIED'].includes(value)
+    [
+      'ONLINE',
+      'ACTIVE',
+      'SUCCEEDED',
+      'PROVISIONED',
+      'RESOLVED',
+      'VALID',
+      'APPLIED',
+      'UPLOADED'
+    ].includes(value)
   ) {
     return 'status-good';
   }
-  if (['OFFLINE', 'INACTIVE', 'QUEUED', 'IN_PROGRESS', 'PENDING', 'ACKNOWLEDGED'].includes(value)) {
+  if (
+    [
+      'OFFLINE',
+      'INACTIVE',
+      'QUEUED',
+      'IN_PROGRESS',
+      'PENDING',
+      'ACKNOWLEDGED',
+      'VALIDATED'
+    ].includes(value)
+  ) {
     return 'status-muted';
   }
-  if (['WARNING', 'ALARM', 'RETRYING', 'TOKEN_ISSUED'].includes(value)) {
+  if (
+    [
+      'WARNING',
+      'ALARM',
+      'RETRYING',
+      'TOKEN_ISSUED',
+      'DOWNLOADING',
+      'INSTALLING',
+      'TRIAL',
+      'ROLLED_BACK'
+    ].includes(value)
+  ) {
     return 'status-warn';
   }
   return 'status-danger';
