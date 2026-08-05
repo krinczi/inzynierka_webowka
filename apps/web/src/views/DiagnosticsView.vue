@@ -1,115 +1,409 @@
 <template>
-  <section class="grid">
-    <div class="two-column">
-      <section class="panel">
-        <div class="panel-header">
-          <h2>Tryb interakcji</h2>
+  <section class="diagnostics-page" :class="{ 'is-loading': isLoading }">
+    <header class="diagnostics-overview">
+      <div class="diagnostics-overview-copy">
+        <div class="diagnostics-overview-meta">
+          <span class="diagnostics-monitor-chip">
+            <span />
+            Kanał diagnostyczny
+          </span>
+          <span>{{ latestLogLabel }}</span>
+        </div>
+        <p class="eyebrow">Centrum serwisowe</p>
+        <h2>Widzisz, co dzieje się wewnątrz.</h2>
+        <p>
+          Analizuj logi urządzenia, wychwytuj anomalie i uruchamiaj czasową sesję serwisową bez
+          utraty kontroli nad systemem.
+        </p>
+        <button
+          class="primary-button"
+          type="button"
+          :disabled="isLoading || !selectedDeviceId"
+          @click="refreshSelectedDevice()"
+        >
+          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+          {{ isLoading ? 'Pobieranie…' : 'Odśwież diagnostykę' }}
+        </button>
+      </div>
+
+      <div class="diagnostics-overview-stats" aria-label="Podsumowanie diagnostyki">
+        <div>
+          <span>Wpisy</span>
+          <strong>{{ logs.length }}</strong>
+          <small>w bieżącym widoku</small>
+        </div>
+        <div>
+          <span>Błędy</span>
+          <strong>{{ errorCount }}</strong>
+          <small>poziom ERROR</small>
+        </div>
+        <div>
+          <span>Ostrzeżenia</span>
+          <strong>{{ warningCount }}</strong>
+          <small>poziom WARN</small>
+        </div>
+        <div>
+          <span>Tryb interakcji</span>
+          <strong class="diagnostics-state-stat">
+            {{ debugStatus?.enabled ? 'Aktywny' : 'Wyłączony' }}
+          </strong>
+          <small>{{ selectedDeviceName }}</small>
+        </div>
+      </div>
+    </header>
+
+    <div v-if="pageError" class="diagnostics-alert" role="alert">
+      <div>
+        <i class="pi pi-exclamation-triangle" />
+        <span>{{ pageError }}</span>
+      </div>
+      <button
+        class="secondary-button compact-button"
+        type="button"
+        @click="refreshSelectedDevice()"
+      >
+        Spróbuj ponownie
+      </button>
+    </div>
+
+    <section class="diagnostics-level-section" aria-labelledby="diagnostics-level-title">
+      <div class="diagnostics-section-heading">
+        <div>
+          <p class="panel-kicker">Poziomy logowania</p>
+          <h2 id="diagnostics-level-title">Struktura bieżących wpisów</h2>
+        </div>
+        <span>Dane dla urządzenia {{ selectedDeviceName }}</span>
+      </div>
+
+      <div class="diagnostics-level-grid">
+        <article
+          v-for="level in levelCards"
+          :key="level.value"
+          class="diagnostics-level-card"
+          :class="level.tone"
+        >
+          <span class="diagnostics-level-icon"><i :class="level.icon" /></span>
+          <div>
+            <span>{{ level.label }}</span>
+            <strong>{{ levelCount(level.levels) }}</strong>
+          </div>
+          <small>{{ level.description }}</small>
+        </article>
+      </div>
+    </section>
+
+    <div class="diagnostics-control-grid">
+      <section class="panel interaction-panel" aria-labelledby="interaction-panel-title">
+        <div class="diagnostics-panel-heading">
+          <div class="diagnostics-panel-copy">
+            <span><i class="pi pi-bolt" /></span>
+            <div>
+              <p class="panel-kicker">Serwis zdalny</p>
+              <h2 id="interaction-panel-title">Tryb pełnej interakcji</h2>
+            </div>
+          </div>
+          <span
+            class="interaction-state-chip"
+            :class="debugStatus?.enabled ? 'is-active' : 'is-inactive'"
+          >
+            <span />
+            {{ debugStatus?.enabled ? 'Aktywny na STM32' : 'Nieaktywny' }}
+          </span>
+        </div>
+
+        <div class="interaction-form">
+          <label class="field">
+            <span>Urządzenie serwisowane</span>
+            <span class="diagnostics-input-wrap">
+              <i class="pi pi-microchip" />
+              <select v-model="selectedDeviceId" @change="refreshSelectedDevice()">
+                <option v-for="device in devices" :key="device.id" :value="device.id">
+                  {{ device.name }}
+                </option>
+              </select>
+            </span>
+          </label>
+
+          <fieldset class="interaction-choice">
+            <legend>Żądany stan</legend>
+            <div>
+              <button
+                type="button"
+                :class="{ 'is-selected': debug.enabled }"
+                :aria-pressed="debug.enabled"
+                @click="debug.enabled = true"
+              >
+                <i class="pi pi-play" />
+                Włącz
+              </button>
+              <button
+                type="button"
+                :class="{ 'is-selected': !debug.enabled }"
+                :aria-pressed="!debug.enabled"
+                @click="debug.enabled = false"
+              >
+                <i class="pi pi-stop" />
+                Wyłącz
+              </button>
+            </div>
+          </fieldset>
+
+          <label class="field interaction-duration">
+            <span>Czas sesji</span>
+            <span class="diagnostics-input-wrap">
+              <i class="pi pi-clock" />
+              <input v-model.number="debug.ttlMinutes" type="number" min="1" max="30" />
+              <small>min</small>
+            </span>
+          </label>
+        </div>
+
+        <div class="interaction-current-state">
+          <span><i class="pi pi-shield" /></span>
+          <div>
+            <strong>Stan potwierdzony przez urządzenie</strong>
+            <p>
+              {{
+                debugStatus?.enabled ? 'Sesja interaktywna jest aktywna' : 'Standardowy tryb pracy'
+              }}
+              <template v-if="debugStatus?.expiresAt">
+                · do {{ formatDateTime(debugStatus.expiresAt) }}
+              </template>
+            </p>
+          </div>
+        </div>
+
+        <p v-if="interactionResult" class="interaction-message is-success">
+          <i class="pi pi-check-circle" />
+          {{ interactionResult }}
+        </p>
+        <p v-if="interactionError" class="interaction-message is-error">
+          <i class="pi pi-exclamation-circle" />
+          {{ interactionError }}
+        </p>
+
+        <footer class="interaction-panel-footer">
+          <p>
+            <i class="pi pi-info-circle" />
+            Stan zmienia się dopiero po potwierdzeniu przez STM32.
+          </p>
           <button
             class="primary-button"
             type="button"
-            :disabled="interactionSending"
+            :disabled="interactionSending || !selectedDeviceId"
             @click="setDebug"
           >
-            <i class="pi pi-bolt" />
-            Zapisz
+            <i :class="interactionSending ? 'pi pi-spin pi-spinner' : 'pi pi-send'" />
+            {{ interactionSending ? 'Wysyłanie…' : 'Wyślij polecenie' }}
           </button>
-        </div>
-        <div class="form-grid">
-          <label>
-            Urządzenie
-            <select v-model="selectedDeviceId">
-              <option v-for="device in devices" :key="device.id" :value="device.id">
-                {{ device.name }}
-              </option>
-            </select>
-          </label>
-          <label>
-            Stan
-            <select v-model="debug.enabled">
-              <option :value="true">Włączony</option>
-              <option :value="false">Wyłączony</option>
-            </select>
-          </label>
-          <label>
-            Czas działania (1–30 min)
-            <input v-model.number="debug.ttlMinutes" type="number" min="1" max="30" />
-          </label>
-          <p v-if="debugStatus" class="muted">
-            Aktualnie: {{ debugStatus.enabled ? 'włączony' : 'wyłączony' }}, do
-            {{ debugStatus.expiresAt ? new Date(debugStatus.expiresAt).toLocaleString() : '—' }}
-          </p>
-          <p v-if="interactionResult" class="metric-chip">{{ interactionResult }}</p>
-          <p v-if="interactionError" class="error-box">{{ interactionError }}</p>
-          <p class="muted">
-            Stan zmienia się dopiero po potwierdzeniu przez STM32 na topicu status.
-          </p>
-        </div>
+        </footer>
       </section>
 
-      <section class="panel">
-        <div class="panel-header">
-          <h2>Filtry logów</h2>
-          <button class="secondary-button" type="button" @click="loadLogs">
-            <i class="pi pi-refresh" />
-            Odśwież
-          </button>
+      <section class="panel diagnostics-filter-panel" aria-labelledby="diagnostics-filter-title">
+        <div class="diagnostics-panel-heading">
+          <div class="diagnostics-panel-copy">
+            <span><i class="pi pi-filter" /></span>
+            <div>
+              <p class="panel-kicker">Zakres danych</p>
+              <h2 id="diagnostics-filter-title">Filtry logów</h2>
+            </div>
+          </div>
+          <span class="diagnostics-result-chip">{{ logs.length }} wpisów</span>
         </div>
-        <div class="form-grid">
-          <label>
-            Poziom
-            <select v-model="filters.level">
-              <option value="">Wszystkie</option>
-              <option>ERROR</option>
-              <option>WARN</option>
-              <option>INFO</option>
-              <option>DEBUG</option>
-              <option>TRACE</option>
-            </select>
+
+        <form class="diagnostics-filter-form" @submit.prevent="loadLogs()">
+          <label class="field">
+            <span>Poziom logu</span>
+            <span class="diagnostics-input-wrap">
+              <i class="pi pi-align-left" />
+              <select v-model="filters.level">
+                <option value="">Wszystkie poziomy</option>
+                <option v-for="level in logLevelOptions" :key="level.value" :value="level.value">
+                  {{ level.label }}
+                </option>
+              </select>
+            </span>
           </label>
-          <label>
-            Limit
-            <input v-model.number="filters.limit" type="number" min="1" max="1000" />
+
+          <label class="field">
+            <span>Liczba wpisów</span>
+            <span class="diagnostics-input-wrap">
+              <i class="pi pi-list" />
+              <input v-model.number="filters.limit" type="number" min="1" max="1000" />
+            </span>
           </label>
-        </div>
+
+          <div class="diagnostics-filter-context">
+            <span><i class="pi pi-microchip" /></span>
+            <div>
+              <small>Źródło logów</small>
+              <strong>{{ selectedDeviceName }}</strong>
+            </div>
+          </div>
+
+          <div class="diagnostics-filter-actions">
+            <button
+              class="secondary-button"
+              type="button"
+              :disabled="isLoading"
+              @click="resetFilters"
+            >
+              <i class="pi pi-times" />
+              Wyczyść
+            </button>
+            <button class="primary-button" type="submit" :disabled="isLoading">
+              <i class="pi pi-search" />
+              Zastosuj
+            </button>
+          </div>
+        </form>
       </section>
     </div>
 
-    <section class="panel">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>Poziom</th>
-            <th>Urządzenie</th>
-            <th>Komunikat</th>
-            <th>Czas</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="log in logs" :key="log.id">
-            <td><StatusBadge :label="log.level" /></td>
-            <td>{{ deviceName(log.deviceId) }}</td>
-            <td>{{ log.message }}</td>
-            <td>{{ new Date(log.createdAt).toLocaleString() }}</td>
-          </tr>
-        </tbody>
-      </table>
+    <section class="panel diagnostics-feed-panel" aria-labelledby="diagnostics-feed-title">
+      <div class="diagnostics-feed-header">
+        <div>
+          <p class="panel-kicker">Dziennik urządzenia</p>
+          <h2 id="diagnostics-feed-title">Strumień diagnostyczny</h2>
+          <p>Najnowsze komunikaty są wyświetlane jako pierwsze.</p>
+        </div>
+        <span class="diagnostics-result-chip">{{ logs.length }} rekordów</span>
+      </div>
+
+      <div v-if="logs.length" class="diagnostics-modern-feed">
+        <article
+          v-for="log in logs"
+          :key="log.id"
+          class="diagnostic-log-card"
+          :class="levelInfo(log.level).tone"
+        >
+          <span class="diagnostic-log-icon"><i :class="levelInfo(log.level).icon" /></span>
+          <div class="diagnostic-log-content">
+            <div class="diagnostic-log-topline">
+              <span class="diagnostic-level-badge">{{ levelInfo(log.level).label }}</span>
+              <time :datetime="log.createdAt">{{ formatDateTime(log.createdAt) }}</time>
+            </div>
+            <p>{{ log.message }}</p>
+            <span class="diagnostic-log-device">
+              <i class="pi pi-microchip" />
+              {{ deviceName(log.deviceId) }}
+            </span>
+          </div>
+        </article>
+      </div>
+
+      <div v-else-if="!isLoading" class="diagnostics-empty-state">
+        <span><i class="pi pi-file" /></span>
+        <h3>Brak logów w wybranym zakresie</h3>
+        <p>Zmień poziom filtrowania lub zaczekaj na kolejną wiadomość diagnostyczną.</p>
+        <button class="secondary-button" type="button" @click="resetFilters">Wyczyść filtry</button>
+      </div>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
-import StatusBadge from '../components/StatusBadge.vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
-const devices = ref<Array<{ id: string; name: string }>>([]);
-const logs = ref<Array<Record<string, any>>>([]);
+type LogLevel = 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
+
+interface Device {
+  id: string;
+  name: string;
+}
+
+interface DiagnosticLog {
+  id: string;
+  deviceId: string;
+  level: LogLevel;
+  message: string;
+  createdAt: string;
+}
+
+interface DebugStatus {
+  enabled: boolean;
+  expiresAt: string | null;
+  logLevel: LogLevel;
+}
+
+interface DebugCommandResult extends DebugStatus {
+  requestedEnabled: boolean;
+  commandId: string;
+  commandStatus: string;
+  sentToAws: boolean;
+  topic: string;
+}
+
+interface LevelInfo {
+  value: LogLevel;
+  label: string;
+  icon: string;
+  tone: string;
+}
+
+interface LevelCard {
+  value: string;
+  label: string;
+  levels: LogLevel[];
+  icon: string;
+  tone: string;
+  description: string;
+}
+
+const logLevelOptions: LevelInfo[] = [
+  { value: 'ERROR', label: 'Błędy', icon: 'pi pi-times-circle', tone: 'log-error' },
+  { value: 'WARN', label: 'Ostrzeżenia', icon: 'pi pi-exclamation-triangle', tone: 'log-warn' },
+  { value: 'INFO', label: 'Informacje', icon: 'pi pi-info-circle', tone: 'log-info' },
+  { value: 'DEBUG', label: 'Debug', icon: 'pi pi-code', tone: 'log-debug' },
+  { value: 'TRACE', label: 'Trace', icon: 'pi pi-directions', tone: 'log-trace' }
+];
+
+const levelCards: LevelCard[] = [
+  {
+    value: 'errors',
+    label: 'Błędy',
+    levels: ['ERROR'],
+    icon: 'pi pi-times-circle',
+    tone: 'log-error',
+    description: 'Wymagają analizy'
+  },
+  {
+    value: 'warnings',
+    label: 'Ostrzeżenia',
+    levels: ['WARN'],
+    icon: 'pi pi-exclamation-triangle',
+    tone: 'log-warn',
+    description: 'Potencjalne anomalie'
+  },
+  {
+    value: 'info',
+    label: 'Informacje',
+    levels: ['INFO'],
+    icon: 'pi pi-info-circle',
+    tone: 'log-info',
+    description: 'Przebieg normalnej pracy'
+  },
+  {
+    value: 'verbose',
+    label: 'Szczegółowe',
+    levels: ['DEBUG', 'TRACE'],
+    icon: 'pi pi-code',
+    tone: 'log-debug',
+    description: 'Debug i śledzenie'
+  }
+];
+
+const devices = ref<Device[]>([]);
+const logs = ref<DiagnosticLog[]>([]);
 const selectedDeviceId = ref('');
-const debugStatus = ref<Record<string, any> | null>(null);
+const debugStatus = ref<DebugStatus | null>(null);
+const isLoading = ref(false);
 const interactionSending = ref(false);
 const interactionResult = ref('');
 const interactionError = ref('');
+const pageError = ref('');
 const debug = reactive({
   enabled: true,
   ttlMinutes: 5
@@ -119,19 +413,77 @@ const filters = reactive({
   limit: 200
 });
 
-async function loadLogs() {
+const errorCount = computed(() => levelCount(['ERROR']));
+const warningCount = computed(() => levelCount(['WARN']));
+const selectedDeviceName = computed(() =>
+  selectedDeviceId.value ? deviceName(selectedDeviceId.value) : 'Brak urządzenia'
+);
+const latestLog = computed(() => logs.value[0]);
+const latestLogLabel = computed(() =>
+  latestLog.value
+    ? `Ostatni wpis ${formatTime(latestLog.value.createdAt)}`
+    : 'Brak wpisów w zakresie'
+);
+
+function levelInfo(level: LogLevel): LevelInfo {
+  return logLevelOptions.find((item) => item.value === level) ?? logLevelOptions[2];
+}
+
+function levelCount(levels: LogLevel[]) {
+  return logs.value.filter((log) => levels.includes(log.level)).length;
+}
+
+function logsPath() {
   const params = new URLSearchParams();
   if (selectedDeviceId.value) params.set('deviceId', selectedDeviceId.value);
   if (filters.level) params.set('level', filters.level);
+  filters.limit = Math.min(1000, Math.max(1, Number(filters.limit) || 200));
   params.set('limit', String(filters.limit));
-  logs.value = await api<Array<Record<string, any>>>(`/diagnostics/logs?${params.toString()}`);
+  return `/diagnostics/logs?${params.toString()}`;
+}
+
+async function loadLogs(showLoading = true) {
+  if (showLoading) isLoading.value = true;
+  pageError.value = '';
+  try {
+    logs.value = await api<DiagnosticLog[]>(logsPath());
+  } catch (loadError) {
+    pageError.value =
+      loadError instanceof Error ? loadError.message : 'Nie udało się pobrać logów.';
+  } finally {
+    if (showLoading) isLoading.value = false;
+  }
 }
 
 async function loadDebug() {
-  if (!selectedDeviceId.value) return;
-  debugStatus.value = await api<Record<string, any>>(
+  if (!selectedDeviceId.value) {
+    debugStatus.value = null;
+    return;
+  }
+  debugStatus.value = await api<DebugStatus>(
     `/diagnostics/devices/${selectedDeviceId.value}/debug`
   );
+}
+
+async function refreshSelectedDevice(showLoading = true) {
+  if (!selectedDeviceId.value) return;
+  if (showLoading) isLoading.value = true;
+  pageError.value = '';
+  interactionResult.value = '';
+  interactionError.value = '';
+  try {
+    const [statusResult, logResult] = await Promise.all([
+      api<DebugStatus>(`/diagnostics/devices/${selectedDeviceId.value}/debug`),
+      api<DiagnosticLog[]>(logsPath())
+    ]);
+    debugStatus.value = statusResult;
+    logs.value = logResult;
+  } catch (loadError) {
+    pageError.value =
+      loadError instanceof Error ? loadError.message : 'Nie udało się pobrać diagnostyki.';
+  } finally {
+    if (showLoading) isLoading.value = false;
+  }
 }
 
 async function setDebug() {
@@ -140,7 +492,7 @@ async function setDebug() {
   interactionResult.value = '';
   interactionError.value = '';
   try {
-    const result = await api<Record<string, any>>(
+    const result = await api<DebugCommandResult>(
       `/diagnostics/devices/${selectedDeviceId.value}/debug`,
       {
         method: 'PATCH',
@@ -150,12 +502,35 @@ async function setDebug() {
     interactionResult.value = result.sentToAws
       ? `Wysłano ${result.commandId}; oczekiwanie na potwierdzenie STM32.`
       : `Zapisano ${result.commandId}, ale połączenie z AWS IoT jest niedostępne.`;
-    await loadLogs();
-  } catch (error) {
+    await loadLogs(false);
+  } catch (setError) {
     interactionError.value =
-      error instanceof Error ? error.message : 'Nie udało się zmienić trybu interakcji.';
+      setError instanceof Error ? setError.message : 'Nie udało się zmienić trybu interakcji.';
   } finally {
     interactionSending.value = false;
+  }
+}
+
+async function resetFilters() {
+  filters.level = '';
+  filters.limit = 200;
+  await loadLogs();
+}
+
+async function loadInitialData() {
+  isLoading.value = true;
+  pageError.value = '';
+  try {
+    devices.value = await api<Device[]>('/devices');
+    selectedDeviceId.value = devices.value[0]?.id ?? '';
+    if (selectedDeviceId.value) {
+      await Promise.all([loadDebug(), loadLogs(false)]);
+    }
+  } catch (loadError) {
+    pageError.value =
+      loadError instanceof Error ? loadError.message : 'Nie udało się uruchomić diagnostyki.';
+  } finally {
+    isLoading.value = false;
   }
 }
 
@@ -163,20 +538,27 @@ function deviceName(id: string) {
   return devices.value.find((device) => device.id === id)?.name ?? id;
 }
 
-watch(selectedDeviceId, async () => {
-  await loadDebug();
-  await loadLogs();
-});
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat('pl-PL', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit'
+  }).format(new Date(value));
+}
 
-onMounted(async () => {
-  devices.value = await api<Array<{ id: string; name: string }>>('/devices');
-  selectedDeviceId.value = devices.value[0]?.id ?? '';
-  await loadDebug();
-  await loadLogs();
-});
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat('pl-PL', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(new Date(value));
+}
 
-useRealtimeRefresh(['iot.diagnostic'], loadLogs);
-useRealtimeRefresh(['iot.status'], async () => {
-  await Promise.all([loadDebug(), loadLogs()]);
-});
+onMounted(loadInitialData);
+useRealtimeRefresh(['iot.diagnostic'], () => loadLogs(false));
+useRealtimeRefresh(['iot.status'], () => refreshSelectedDevice(false));
 </script>
+
+<style src="../diagnostics.css"></style>

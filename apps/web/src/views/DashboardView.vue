@@ -1,47 +1,131 @@
 <template>
-  <section class="dashboard-page">
-    <section class="dashboard-hero">
-      <div>
+  <section class="dashboard-page" :class="{ 'is-loading': loading }">
+    <section class="dashboard-command" aria-labelledby="dashboard-heading">
+      <div class="dashboard-command-copy">
+        <div class="dashboard-command-meta">
+          <span class="live-indicator" :class="fleetStatusTone">
+            <span class="live-indicator-dot" aria-hidden="true" />
+            {{ fleetStatusLabel }}
+          </span>
+          <span class="dashboard-context">
+            <i class="pi pi-sync" aria-hidden="true" />
+            Aktualizacje w czasie rzeczywistym
+          </span>
+        </div>
+
         <p class="eyebrow">Centrum operacyjne</p>
-        <h2>Stan floty urządzeń IoT</h2>
-        <p>Najważniejsze statusy, alarmy, telemetria i joby serwisowe w jednym miejscu.</p>
+        <h2 id="dashboard-heading">Flota pod kontrolą.</h2>
+        <p class="dashboard-lead">
+          Jedno miejsce do monitorowania urządzeń, reagowania na alarmy i prowadzenia bezpiecznych
+          operacji serwisowych.
+        </p>
+
+        <div class="dashboard-hero-actions">
+          <RouterLink class="primary-button" to="/devices">
+            <i class="pi pi-microchip" aria-hidden="true" />
+            Otwórz urządzenia
+          </RouterLink>
+          <RouterLink class="secondary-button" to="/events">
+            <i class="pi pi-bell" aria-hidden="true" />
+            Sprawdź alarmy
+          </RouterLink>
+        </div>
       </div>
-      <div class="dashboard-hero-actions">
-        <RouterLink class="primary-button" to="/devices">
-          <i class="pi pi-microchip" />
-          Urządzenia
-        </RouterLink>
-      </div>
+
+      <aside class="fleet-pulse-card" aria-label="Dostępność floty">
+        <div class="fleet-pulse-header">
+          <div>
+            <span class="fleet-pulse-kicker">Fleet pulse</span>
+            <strong>Dostępność urządzeń</strong>
+          </div>
+          <i class="pi pi-wave-pulse" aria-hidden="true" />
+        </div>
+
+        <div
+          class="fleet-ring"
+          :style="fleetRingStyle"
+          role="progressbar"
+          aria-label="Urządzenia online"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="onlinePercent"
+        >
+          <div class="fleet-ring-core">
+            <strong>{{ onlinePercent }}%</strong>
+            <span>online</span>
+          </div>
+        </div>
+
+        <div class="fleet-pulse-footer">
+          <span><i class="fleet-legend-dot is-online" />{{ onlineDevices }} online</span>
+          <span>
+            <i class="fleet-legend-dot is-offline" />
+            {{ summary?.devicesOffline ?? 0 }} offline
+          </span>
+        </div>
+      </aside>
     </section>
 
-    <section class="dashboard-kpi-grid" aria-label="Podsumowanie dashboardu">
-      <RouterLink
-        v-for="card in kpiCards"
-        :key="card.label"
-        class="dashboard-kpi"
-        :class="card.tone"
-        :to="card.to"
-      >
-        <span class="dashboard-kpi-icon">
-          <i :class="card.icon" />
-        </span>
-        <span class="muted">{{ card.label }}</span>
-        <strong>{{ card.value }}</strong>
-        <small>{{ card.hint }}</small>
-      </RouterLink>
+    <div v-if="dashboardError" class="dashboard-alert" role="alert">
+      <div>
+        <i class="pi pi-exclamation-circle" aria-hidden="true" />
+        <span>{{ dashboardError }}</span>
+      </div>
+      <button type="button" class="secondary-button" @click="loadDashboard">
+        Spróbuj ponownie
+      </button>
+    </div>
+
+    <section class="dashboard-section" aria-labelledby="overview-heading">
+      <div class="dashboard-section-heading">
+        <div>
+          <p class="eyebrow">Przegląd</p>
+          <h2 id="overview-heading">Sytuacja operacyjna</h2>
+        </div>
+        <span class="dashboard-section-note">Kliknij kartę, aby przejść do szczegółów</span>
+      </div>
+
+      <div class="dashboard-kpi-grid" aria-label="Podsumowanie dashboardu" :aria-busy="loading">
+        <RouterLink
+          v-for="card in kpiCards"
+          :key="card.label"
+          class="dashboard-kpi"
+          :class="card.tone"
+          :to="card.to"
+          :aria-label="`${card.label}: ${card.value}. ${card.hint}`"
+        >
+          <div class="dashboard-kpi-topline">
+            <span class="dashboard-kpi-icon">
+              <i :class="card.icon" aria-hidden="true" />
+            </span>
+            <i class="pi pi-arrow-up-right dashboard-kpi-arrow" aria-hidden="true" />
+          </div>
+          <span class="dashboard-kpi-label">{{ card.label }}</span>
+          <strong>{{ card.value }}</strong>
+          <small>{{ card.hint }}</small>
+        </RouterLink>
+      </div>
     </section>
 
     <section class="dashboard-layout">
       <section class="panel dashboard-health">
         <div class="panel-header">
           <div>
+            <p class="panel-kicker">Stan bieżący</p>
             <h2>Kondycja floty</h2>
             <p class="muted">{{ fleetStatusText }}</p>
           </div>
           <StatusBadge :label="fleetStatusBadge" />
         </div>
 
-        <div class="fleet-meter" aria-hidden="true">
+        <div
+          class="fleet-meter"
+          role="progressbar"
+          aria-label="Procent urządzeń online"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-valuenow="onlinePercent"
+        >
           <span class="fleet-meter-online" :style="{ width: `${onlinePercent}%` }" />
           <span class="fleet-meter-offline" :style="{ width: `${offlinePercent}%` }" />
         </div>
@@ -50,33 +134,44 @@
           <div>
             <span class="muted">Online</span>
             <strong>{{ onlineDevices }}</strong>
+            <small>połączone teraz</small>
           </div>
           <div>
             <span class="muted">Offline</span>
             <strong>{{ summary?.devicesOffline ?? 0 }}</strong>
+            <small>do sprawdzenia</small>
           </div>
           <div>
             <span class="muted">Aktywne</span>
             <strong>{{ summary?.devicesActive ?? 0 }}</strong>
+            <small>w eksploatacji</small>
           </div>
         </div>
 
+        <div class="quick-actions-header">
+          <span>Szybkie działania</span>
+          <small>Najczęstsze ścieżki operatora</small>
+        </div>
         <div class="quick-actions">
           <RouterLink to="/telemetry">
-            <i class="pi pi-chart-line" />
-            Telemetria
+            <span class="quick-action-icon"><i class="pi pi-chart-line" aria-hidden="true" /></span>
+            <span><strong>Telemetria</strong><small>Odczyty i wykresy</small></span>
+            <i class="pi pi-chevron-right" aria-hidden="true" />
           </RouterLink>
           <RouterLink to="/events">
-            <i class="pi pi-bell" />
-            Alarmy
+            <span class="quick-action-icon"><i class="pi pi-bell" aria-hidden="true" /></span>
+            <span><strong>Alarmy</strong><small>Zdarzenia priorytetowe</small></span>
+            <i class="pi pi-chevron-right" aria-hidden="true" />
           </RouterLink>
           <RouterLink to="/configuration">
-            <i class="pi pi-sliders-h" />
-            Konfiguracja
+            <span class="quick-action-icon"><i class="pi pi-sliders-h" aria-hidden="true" /></span>
+            <span><strong>Konfiguracja</strong><small>Device Shadow</small></span>
+            <i class="pi pi-chevron-right" aria-hidden="true" />
           </RouterLink>
           <RouterLink to="/provisioning">
-            <i class="pi pi-key" />
-            Provisioning
+            <span class="quick-action-icon"><i class="pi pi-key" aria-hidden="true" /></span>
+            <span><strong>Provisioning</strong><small>Tożsamość urządzeń</small></span>
+            <i class="pi pi-chevron-right" aria-hidden="true" />
           </RouterLink>
         </div>
       </section>
@@ -84,11 +179,12 @@
       <section class="panel telemetry-snapshot">
         <div class="panel-header">
           <div>
+            <p class="panel-kicker">Live telemetry</p>
             <h2>Ostatnie odczyty</h2>
             <p class="muted">Najnowsze dane z urządzeń.</p>
           </div>
           <RouterLink class="icon-button" to="/telemetry" title="Otwórz telemetrię">
-            <i class="pi pi-arrow-up-right" />
+            <i class="pi pi-arrow-up-right" aria-hidden="true" />
           </RouterLink>
         </div>
 
@@ -100,13 +196,16 @@
             to="/telemetry"
           >
             <span class="telemetry-icon">
-              <i :class="metricIcon(entry.metric)" />
+              <i :class="metricIcon(entry.metric)" aria-hidden="true" />
             </span>
             <div>
               <strong>{{ readableMetric(entry.metric) }}</strong>
               <span class="muted">{{ formatTime(entry.recordedAt) }}</span>
             </div>
-            <strong class="telemetry-value">{{ entry.value }} {{ entry.unit }}</strong>
+            <strong class="telemetry-value">
+              {{ entry.value }}
+              <small>{{ entry.unit }}</small>
+            </strong>
           </RouterLink>
         </div>
         <p v-else class="empty-state">Brak danych telemetrycznych.</p>
@@ -117,12 +216,13 @@
       <section class="panel">
         <div class="panel-header">
           <div>
+            <p class="panel-kicker">Do obsługi</p>
             <h2>Priorytetowe zdarzenia</h2>
             <p class="muted">Alarmy i zdarzenia wymagające uwagi.</p>
           </div>
-          <RouterLink class="secondary-button" to="/events">
-            <i class="pi pi-bell" />
+          <RouterLink class="secondary-button compact-button" to="/events">
             Wszystkie
+            <i class="pi pi-arrow-right" aria-hidden="true" />
           </RouterLink>
         </div>
 
@@ -151,12 +251,13 @@
       <section class="panel">
         <div class="panel-header">
           <div>
+            <p class="panel-kicker">Operacje serwisowe</p>
             <h2>Aktywne joby</h2>
-            <p class="muted">Postęp operacji serwisowych.</p>
+            <p class="muted">Postęp zadań wykonywanych przez urządzenia.</p>
           </div>
-          <RouterLink class="secondary-button" to="/jobs">
-            <i class="pi pi-briefcase" />
+          <RouterLink class="secondary-button compact-button" to="/jobs">
             Joby
+            <i class="pi pi-arrow-right" aria-hidden="true" />
           </RouterLink>
         </div>
 
@@ -169,11 +270,21 @@
               </div>
               <StatusBadge :label="job.status" />
             </div>
-            <div class="job-progress" aria-hidden="true">
+            <div
+              class="job-progress"
+              role="progressbar"
+              aria-label="Postęp joba"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              :aria-valuenow="job.progressPercent"
+            >
               <span :style="{ width: `${job.progressPercent}%` }" />
             </div>
             <div class="job-row-footer">
-              <span>{{ job.progressPercent }}% wykonania</span>
+              <span>
+                <strong>{{ job.progressPercent }}%</strong>
+                wykonania
+              </span>
               <span class="muted">Integralność: {{ job.integrityStatus }}</span>
             </div>
           </RouterLink>
@@ -237,6 +348,8 @@ interface KpiCard {
 }
 
 const summary = ref<DashboardSummary | null>(null);
+const loading = ref(true);
+const dashboardError = ref('');
 
 const onlineDevices = computed(() =>
   Math.max((summary.value?.devicesTotal ?? 0) - (summary.value?.devicesOffline ?? 0), 0)
@@ -252,6 +365,10 @@ const offlinePercent = computed(() => {
   return total ? Math.round(((summary.value?.devicesOffline ?? 0) / total) * 100) : 0;
 });
 
+const fleetRingStyle = computed<Record<string, string>>(() => ({
+  '--online-angle': `${onlinePercent.value * 3.6}deg`
+}));
+
 const fleetStatusBadge = computed(() => {
   if ((summary.value?.criticalEvents ?? 0) > 0) {
     return 'CRITICAL';
@@ -261,6 +378,19 @@ const fleetStatusBadge = computed(() => {
   }
   return 'ONLINE';
 });
+
+const fleetStatusLabel = computed(() => {
+  if (loading.value) return 'Synchronizacja';
+  if (fleetStatusBadge.value === 'ONLINE') return 'System operacyjny';
+  if (fleetStatusBadge.value === 'WARNING') return 'Wymaga uwagi';
+  return 'Zdarzenie krytyczne';
+});
+
+const fleetStatusTone = computed(() => ({
+  'is-good': fleetStatusBadge.value === 'ONLINE',
+  'is-warning': fleetStatusBadge.value === 'WARNING',
+  'is-critical': fleetStatusBadge.value === 'CRITICAL'
+}));
 
 const fleetStatusText = computed(() => {
   if (!summary.value?.devicesTotal) {
@@ -372,7 +502,16 @@ function formatTime(value: string) {
 }
 
 async function loadDashboard() {
-  summary.value = await api<DashboardSummary>('/dashboard');
+  loading.value = true;
+  dashboardError.value = '';
+  try {
+    summary.value = await api<DashboardSummary>('/dashboard');
+  } catch (caught) {
+    dashboardError.value =
+      caught instanceof Error ? caught.message : 'Nie udało się odświeżyć dashboardu.';
+  } finally {
+    loading.value = false;
+  }
 }
 
 useRealtimeRefresh(
@@ -382,3 +521,5 @@ useRealtimeRefresh(
 
 onMounted(loadDashboard);
 </script>
+
+<style src="../dashboard.css"></style>
