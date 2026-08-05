@@ -1,174 +1,557 @@
 <template>
-  <section class="grid">
-    <div class="panel">
-      <div class="panel-header">
-        <div>
-          <h2>Nowy job</h2>
-          <p class="muted">
-            Aktualizacja firmware używa AWS IoT Jobs, nie zwykłego topicu aplikacyjnego.
-          </p>
+  <section class="jobs-page" :class="{ 'is-loading': isLoading }">
+    <header class="jobs-overview">
+      <div class="jobs-overview-copy">
+        <div class="jobs-overview-meta">
+          <span class="jobs-aws-chip"><span /> AWS IoT Jobs</span>
+          <span>{{ lastUpdateLabel }}</span>
         </div>
-        <button class="primary-button" type="button" :disabled="!canCreateJob" @click="createJob">
-          <i class="pi pi-send" />
-          Uruchom
+        <p class="eyebrow">Zdalne operacje</p>
+        <h2>Kontrolowane zadania. Pełna historia.</h2>
+        <p>
+          Uruchamiaj aktualizacje OTA i operacje serwisowe, obserwuj każdą fazę wykonania oraz
+          reaguj na błędy bez utraty śladu audytowego.
+        </p>
+        <button class="primary-button" type="button" :disabled="isLoading" @click="load(true)">
+          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+          {{ isLoading ? 'Pobieranie…' : 'Odśwież joby' }}
         </button>
       </div>
-      <div class="form-row">
-        <label class="field">
-          Urządzenie
-          <select v-model="form.deviceId">
-            <option v-for="device in devices" :key="device.id" :value="device.id">
-              {{ device.name }}
-            </option>
-          </select>
-        </label>
-        <label class="field">
-          Typ
-          <select v-model="form.type">
-            <option>FIRMWARE_UPDATE</option>
-            <option>SERVICE_OPERATION</option>
-            <option>CONFIG_SYNC</option>
-            <option>REBOOT</option>
-          </select>
-        </label>
-        <label v-if="form.type === 'FIRMWARE_UPDATE'" class="field">
-          Podpisane wydanie
-          <select v-model="form.firmwareId">
-            <option value="" disabled>Wybierz firmware</option>
-            <option v-for="entry in deployableFirmware" :key="entry.id" :value="entry.id">
-              v{{ entry.imageVersion }} · {{ entry.fileName }}
-            </option>
-          </select>
-        </label>
-        <label v-else class="field">
-          Parametr operacji
-          <input v-model="form.s3Key" placeholder="Opcjonalny parametr operacji" />
-        </label>
+
+      <div class="jobs-overview-stats" aria-label="Podsumowanie jobów">
+        <div>
+          <span>Wszystkie</span>
+          <strong>{{ jobs.length }}</strong>
+          <small>zarejestrowanych operacji</small>
+        </div>
+        <div>
+          <span>Aktywne</span>
+          <strong>{{ activeJobs }}</strong>
+          <small>w trakcie wykonania</small>
+        </div>
+        <div>
+          <span>Zakończone</span>
+          <strong>{{ successfulJobs }}</strong>
+          <small>potwierdzone przez urządzenia</small>
+        </div>
+        <div>
+          <span>Wymagają uwagi</span>
+          <strong>{{ failedJobs }}</strong>
+          <small>błąd, rollback lub odrzucenie</small>
+        </div>
       </div>
-      <p v-if="message" class="metric-chip">{{ message }}</p>
-      <p v-if="errorMessage" class="error-box">{{ errorMessage }}</p>
+    </header>
+
+    <div v-if="pageError" class="jobs-alert" role="alert">
+      <div>
+        <i class="pi pi-exclamation-triangle" /> <span>{{ pageError }}</span>
+      </div>
+      <button class="secondary-button compact-button" type="button" @click="load(true)">
+        Spróbuj ponownie
+      </button>
     </div>
 
-    <section class="panel">
-      <div class="table-scroll">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>Typ</th>
-              <th>Urządzenie</th>
-              <th>Status</th>
-              <th>Faza OTA</th>
-              <th>Postęp</th>
-              <th>Integralność</th>
-              <th>Retry</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="job in jobs" :key="job.id">
-              <td>{{ job.type }}</td>
-              <td>{{ deviceName(job.deviceId) }}</td>
-              <td><StatusBadge :label="job.status" /></td>
-              <td>{{ job.otaPhase ?? '—' }}</td>
-              <td>
-                <div class="job-progress" :title="`${job.progressPercent}%`">
-                  <span :style="{ width: `${job.progressPercent}%` }" />
-                </div>
-                <small>{{ job.progressPercent }}%</small>
-              </td>
-              <td><StatusBadge :label="job.integrityStatus" /></td>
-              <td>{{ job.retryCount }}</td>
-              <td>
-                <button
-                  class="secondary-button"
-                  type="button"
-                  :disabled="refreshingJobId === job.id"
-                  @click="job.awsJobId ? refresh(job.id) : retry(job.id)"
-                >
-                  <i
-                    :class="
-                      refreshingJobId === job.id
-                        ? 'pi pi-spin pi-spinner'
-                        : job.awsJobId
-                          ? 'pi pi-cloud-download'
-                          : 'pi pi-replay'
-                    "
-                  />
-                  {{ job.awsJobId ? 'Odśwież AWS' : 'Retry' }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
+    <section class="panel jobs-create-panel" aria-labelledby="create-job-title">
+      <div class="jobs-section-heading">
+        <div class="jobs-heading-copy">
+          <span><i class="pi pi-send" /></span>
+          <div>
+            <p class="eyebrow">Nowa operacja</p>
+            <h2 id="create-job-title">Utwórz job dla urządzenia</h2>
+            <p>Firmware korzysta z podpisanego pakietu, pozostałe operacje mogą mieć parametr.</p>
+          </div>
+        </div>
+        <RouterLink class="secondary-button compact-button" to="/firmware">
+          <i class="pi pi-box" /> Repozytorium firmware
+        </RouterLink>
+      </div>
+
+      <div class="jobs-create-grid">
+        <label class="field">
+          <span>Urządzenie docelowe</span>
+          <span class="jobs-input-wrap">
+            <i class="pi pi-microchip" />
+            <select v-model="form.deviceId">
+              <option value="" disabled>Wybierz urządzenie</option>
+              <option v-for="device in devices" :key="device.id" :value="device.id">
+                {{ device.name }} · {{ device.deviceId }}
+              </option>
+            </select>
+          </span>
+        </label>
+
+        <label class="field">
+          <span>Typ operacji</span>
+          <span class="jobs-input-wrap">
+            <i :class="jobTypeInfo(form.type).icon" />
+            <select v-model="form.type">
+              <option v-for="type in jobTypes" :key="type.value" :value="type.value">
+                {{ type.label }}
+              </option>
+            </select>
+          </span>
+        </label>
+
+        <label v-if="form.type === 'FIRMWARE_UPDATE'" class="field jobs-artifact-field">
+          <span>Podpisane wydanie</span>
+          <span class="jobs-input-wrap">
+            <i class="pi pi-verified" />
+            <select v-model="form.firmwareId">
+              <option value="" disabled>Wybierz wdrażalny pakiet</option>
+              <option v-for="entry in deployableFirmware" :key="entry.id" :value="entry.id">
+                v{{ entry.imageVersion }} · {{ entry.fileName }}
+              </option>
+            </select>
+          </span>
+        </label>
+
+        <label v-else class="field jobs-artifact-field">
+          <span>Parametr operacji</span>
+          <span class="jobs-input-wrap">
+            <i class="pi pi-sliders-h" />
+            <input v-model.trim="form.s3Key" maxlength="512" placeholder="Opcjonalny parametr" />
+          </span>
+        </label>
+      </div>
+
+      <div class="jobs-selection-summary">
+        <article>
+          <span><i class="pi pi-microchip" /></span>
+          <div>
+            <small>Urządzenie</small>
+            <strong>{{ selectedDevice?.name ?? 'Nie wybrano' }}</strong>
+            <p>
+              {{ selectedDevice?.connectionStatus === 'ONLINE' ? 'Online' : 'Offline' }} · firmware
+              v{{ selectedDevice?.firmwareVersion ?? '—' }}
+            </p>
+          </div>
+        </article>
+        <i class="pi pi-arrow-right" />
+        <article>
+          <span><i :class="jobTypeInfo(form.type).icon" /></span>
+          <div>
+            <small>Operacja</small>
+            <strong>{{ jobTypeInfo(form.type).label }}</strong>
+            <p>{{ selectedArtifactLabel }}</p>
+          </div>
+        </article>
+        <i class="pi pi-arrow-right" />
+        <article>
+          <span><i class="pi pi-cloud" /></span>
+          <div>
+            <small>Transport</small>
+            <strong>AWS IoT Jobs</strong>
+            <p>Kontrolowane wykonanie i status</p>
+          </div>
+        </article>
+      </div>
+
+      <div v-if="createValidation.length" class="jobs-validation" role="alert">
+        <i class="pi pi-exclamation-circle" />
+        <span>{{ createValidation[0] }}</span>
+      </div>
+      <div v-if="message" class="jobs-feedback is-success" role="status">
+        <i class="pi pi-check-circle" /> <span>{{ message }}</span>
+      </div>
+      <div v-if="errorMessage" class="jobs-feedback is-error" role="alert">
+        <i class="pi pi-times-circle" /> <span>{{ errorMessage }}</span>
+      </div>
+
+      <footer class="jobs-create-footer">
+        <p>
+          <i class="pi pi-info-circle" /> Aktualizacja firmware wymaga pakietu zweryfikowanego,
+          przesłanego do S3 i nowszej wersji obrazu.
+        </p>
+        <button
+          class="primary-button"
+          type="button"
+          :disabled="createPending || createValidation.length > 0"
+          @click="createJob"
+        >
+          <i :class="createPending ? 'pi pi-spin pi-spinner' : 'pi pi-send'" />
+          {{ createPending ? 'Tworzenie…' : 'Utwórz job' }}
+        </button>
+      </footer>
+    </section>
+
+    <section class="panel jobs-pipeline-panel" aria-labelledby="ota-pipeline-title">
+      <div class="jobs-section-heading">
+        <div>
+          <p class="eyebrow">Cykl aktualizacji</p>
+          <h2 id="ota-pipeline-title">Bezpieczny przebieg OTA</h2>
+          <p>Każda faza ma jednoznaczny status, a błąd może uruchomić kontrolowany rollback.</p>
+        </div>
+        <span class="jobs-pipeline-chip"><span /> Dual-slot OTA</span>
+      </div>
+      <div class="jobs-pipeline">
+        <article v-for="(step, index) in otaSteps" :key="step.title">
+          <span><i :class="step.icon" /></span>
+          <div>
+            <small>0{{ index + 1 }}</small
+            ><strong>{{ step.title }}</strong>
+            <p>{{ step.text }}</p>
+          </div>
+          <i v-if="index < otaSteps.length - 1" class="pi pi-angle-right" />
+        </article>
+      </div>
+    </section>
+
+    <section class="panel jobs-list-panel" aria-labelledby="jobs-list-title">
+      <div class="jobs-list-heading">
+        <div>
+          <p class="eyebrow">Rejestr wykonania</p>
+          <h2 id="jobs-list-title">Historia jobów</h2>
+          <p>Filtruj operacje i kontroluj stan zgłaszany przez AWS IoT oraz urządzenie.</p>
+        </div>
+        <span>{{ filteredJobs.length }} z {{ jobs.length }}</span>
+      </div>
+
+      <div class="jobs-filters">
+        <label class="jobs-search">
+          <span class="sr-only">Szukaj joba</span>
+          <i class="pi pi-search" />
+          <input v-model.trim="searchQuery" placeholder="Urządzenie, job, firmware…" />
+        </label>
+        <label>
+          <span class="sr-only">Status joba</span>
+          <select v-model="statusFilter">
+            <option value="ALL">Każdy status</option>
+            <option v-for="status in availableStatuses" :key="status" :value="status">
+              {{ jobStatusLabel(status) }}
+            </option>
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">Typ joba</span>
+          <select v-model="typeFilter">
+            <option value="ALL">Każdy typ</option>
+            <option v-for="type in jobTypes" :key="type.value" :value="type.value">
+              {{ type.label }}
+            </option>
+          </select>
+        </label>
+        <button class="secondary-button compact-button" type="button" @click="resetFilters">
+          <i class="pi pi-filter-slash" /> Wyczyść
+        </button>
+      </div>
+
+      <div v-if="filteredJobs.length" class="jobs-list">
+        <article v-for="job in filteredJobs" :key="job.id" class="job-card">
+          <header>
+            <div class="job-card-identity">
+              <span :class="jobTypeInfo(job.type).tone">
+                <i :class="jobTypeInfo(job.type).icon" />
+              </span>
+              <div>
+                <small>{{ jobTypeInfo(job.type).label }}</small>
+                <strong>{{ deviceName(job.deviceId) }}</strong>
+                <code>{{ job.awsJobId ?? shortId(job.id) }}</code>
+              </div>
+            </div>
+            <span :class="['job-status-chip', statusTone(job.status)]">
+              <span /> {{ jobStatusLabel(job.status) }}
+            </span>
+          </header>
+
+          <div class="job-progress-heading">
+            <span>Postęp operacji</span><strong>{{ safeProgress(job.progressPercent) }}%</strong>
+          </div>
+          <div class="job-progress" :title="`${safeProgress(job.progressPercent)}%`">
+            <span
+              :class="statusTone(job.status)"
+              :style="{ width: `${safeProgress(job.progressPercent)}%` }"
+            />
+          </div>
+
+          <div class="job-details-grid">
+            <div>
+              <small>Faza</small><strong>{{ phaseLabel(job.otaPhase) }}</strong>
+            </div>
+            <div>
+              <small>Integralność</small><strong>{{ integrityLabel(job.integrityStatus) }}</strong>
+            </div>
+            <div>
+              <small>Firmware</small
+              ><strong>{{ job.firmwareVersion ? `v${job.firmwareVersion}` : '—' }}</strong>
+            </div>
+            <div>
+              <small>Ponowienia</small><strong>{{ job.retryCount }}</strong>
+            </div>
+          </div>
+
+          <footer>
+            <time :datetime="job.updatedAt">Aktualizacja {{ formatDateTime(job.updatedAt) }}</time>
+            <button
+              v-if="job.awsJobId"
+              class="secondary-button compact-button"
+              type="button"
+              :disabled="actionJobId === job.id"
+              @click="refresh(job.id)"
+            >
+              <i
+                :class="actionJobId === job.id ? 'pi pi-spin pi-spinner' : 'pi pi-cloud-download'"
+              />
+              Odśwież AWS
+            </button>
+            <button
+              v-else-if="job.type !== 'FIRMWARE_UPDATE'"
+              class="secondary-button compact-button"
+              type="button"
+              :disabled="actionJobId === job.id"
+              @click="retry(job.id)"
+            >
+              <i :class="actionJobId === job.id ? 'pi pi-spin pi-spinner' : 'pi pi-replay'" />
+              Ponów
+            </button>
+            <span v-else class="job-no-action">
+              <i class="pi pi-info-circle" /> Brak AWS Job ID
+            </span>
+          </footer>
+        </article>
+      </div>
+
+      <div v-else class="jobs-empty-state">
+        <span><i class="pi pi-briefcase" /></span>
+        <h3>{{ jobs.length ? 'Brak wyników' : 'Brak jobów' }}</h3>
+        <p>
+          {{ jobs.length ? 'Zmień kryteria filtrowania.' : 'Pierwsza operacja pojawi się tutaj.' }}
+        </p>
       </div>
     </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
-import StatusBadge from '../components/StatusBadge.vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
-const devices = ref<Array<{ id: string; name: string }>>([]);
-const jobs = ref<Array<Record<string, any>>>([]);
-const firmware = ref<Array<Record<string, any>>>([]);
-const refreshingJobId = ref('');
+type JobType = 'FIRMWARE_UPDATE' | 'SERVICE_OPERATION' | 'CONFIG_SYNC' | 'REBOOT';
+
+interface Device {
+  id: string;
+  deviceId: string;
+  name: string;
+  connectionStatus: string;
+  firmwareVersion: string;
+}
+
+interface Job {
+  id: string;
+  deviceId: string;
+  firmwareId?: string;
+  awsJobId?: string;
+  type: JobType;
+  status: string;
+  progressPercent: number;
+  otaPhase?: string;
+  s3Key?: string;
+  firmwareVersion?: string;
+  checksum?: string;
+  integrityStatus: string;
+  retryCount: number;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface Firmware {
+  id: string;
+  imageVersion: number;
+  fileName: string;
+  deployable: boolean;
+}
+
+const jobTypes: Array<{ value: JobType; label: string; icon: string; tone: string }> = [
+  {
+    value: 'FIRMWARE_UPDATE',
+    label: 'Aktualizacja firmware',
+    icon: 'pi pi-upload',
+    tone: 'type-firmware'
+  },
+  {
+    value: 'SERVICE_OPERATION',
+    label: 'Operacja serwisowa',
+    icon: 'pi pi-wrench',
+    tone: 'type-service'
+  },
+  {
+    value: 'CONFIG_SYNC',
+    label: 'Synchronizacja konfiguracji',
+    icon: 'pi pi-sliders-h',
+    tone: 'type-config'
+  },
+  { value: 'REBOOT', label: 'Restart urządzenia', icon: 'pi pi-refresh', tone: 'type-reboot' }
+];
+
+const otaSteps = [
+  { title: 'Kolejka', text: 'AWS przypisuje job do Thing.', icon: 'pi pi-list-check' },
+  {
+    title: 'Pobieranie',
+    text: 'STM32 pobiera artefakt przez HTTPS.',
+    icon: 'pi pi-cloud-download'
+  },
+  { title: 'Weryfikacja', text: 'SHA-256 oraz podpis ECDSA-P256.', icon: 'pi pi-shield' },
+  { title: 'Instalacja', text: 'Obraz trafia do nieaktywnego slotu.', icon: 'pi pi-cog' },
+  { title: 'Trial', text: 'Nowa wersja potwierdza zdrowy start.', icon: 'pi pi-heart' },
+  { title: 'Potwierdzenie', text: 'Sukces albo automatyczny rollback.', icon: 'pi pi-check-circle' }
+];
+
+const devices = ref<Device[]>([]);
+const jobs = ref<Job[]>([]);
+const firmware = ref<Firmware[]>([]);
+const actionJobId = ref('');
+const createPending = ref(false);
+const isLoading = ref(false);
+const pageError = ref('');
 const message = ref('');
 const errorMessage = ref('');
-const form = reactive({
+const lastLoadedAt = ref<Date | null>(null);
+const searchQuery = ref('');
+const statusFilter = ref('ALL');
+const typeFilter = ref('ALL');
+const form = reactive<{ deviceId: string; type: JobType; firmwareId: string; s3Key: string }>({
   deviceId: '',
   type: 'FIRMWARE_UPDATE',
   firmwareId: '',
   s3Key: ''
 });
+
 const deployableFirmware = computed(() => firmware.value.filter((entry) => entry.deployable));
-const canCreateJob = computed(
-  () => Boolean(form.deviceId) && (form.type !== 'FIRMWARE_UPDATE' || Boolean(form.firmwareId))
+const selectedDevice = computed(() => devices.value.find((device) => device.id === form.deviceId));
+const selectedFirmware = computed(() =>
+  firmware.value.find((entry) => entry.id === form.firmwareId)
+);
+const selectedArtifactLabel = computed(() => {
+  if (form.type !== 'FIRMWARE_UPDATE') return form.s3Key || 'Bez dodatkowego parametru';
+  return selectedFirmware.value
+    ? `v${selectedFirmware.value.imageVersion} · ${selectedFirmware.value.fileName}`
+    : 'Nie wybrano pakietu';
+});
+const activeJobs = computed(
+  () => jobs.value.filter((job) => !terminalStatuses.includes(job.status.toUpperCase())).length
+);
+const successfulJobs = computed(
+  () => jobs.value.filter((job) => job.status.toUpperCase() === 'SUCCEEDED').length
+);
+const failedJobs = computed(
+  () => jobs.value.filter((job) => attentionStatuses.includes(job.status.toUpperCase())).length
+);
+const availableStatuses = computed(() =>
+  [...new Set(jobs.value.map((job) => job.status.toUpperCase()))].sort()
+);
+const filteredJobs = computed(() => {
+  const query = searchQuery.value.toLocaleLowerCase('pl-PL');
+  return jobs.value.filter((job) => {
+    const searchable = [
+      job.id,
+      job.awsJobId,
+      job.firmwareVersion,
+      job.type,
+      deviceName(job.deviceId)
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLocaleLowerCase('pl-PL');
+    return (
+      (!query || searchable.includes(query)) &&
+      (statusFilter.value === 'ALL' || job.status.toUpperCase() === statusFilter.value) &&
+      (typeFilter.value === 'ALL' || job.type === typeFilter.value)
+    );
+  });
+});
+const createValidation = computed(() => {
+  const errors: string[] = [];
+  if (!form.deviceId) errors.push('Wybierz urządzenie docelowe.');
+  if (form.type === 'FIRMWARE_UPDATE') {
+    if (!form.firmwareId) errors.push('Wybierz podpisane wydanie firmware.');
+    else if (!selectedFirmware.value?.deployable)
+      errors.push('Wybrany pakiet nie jest gotowy do wdrożenia.');
+  }
+  if (form.s3Key.length > 512) errors.push('Parametr operacji jest zbyt długi.');
+  return errors;
+});
+const lastUpdateLabel = computed(() =>
+  lastLoadedAt.value
+    ? `Stan ${new Intl.DateTimeFormat('pl-PL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(lastLoadedAt.value)}`
+    : 'Oczekiwanie na dane'
 );
 
-async function load() {
-  const [deviceList, jobList, firmwareList] = await Promise.all([
-    api<Array<{ id: string; name: string }>>('/devices'),
-    api<Array<Record<string, any>>>('/jobs'),
-    api<Array<Record<string, any>>>('/firmware')
-  ]);
-  devices.value = deviceList;
-  jobs.value = jobList;
-  firmware.value = firmwareList;
-  form.deviceId ||= deviceList[0]?.id ?? '';
-  form.firmwareId ||= deployableFirmware.value[0]?.id ?? '';
+const terminalStatuses = [
+  'SUCCEEDED',
+  'FAILED',
+  'ROLLED_BACK',
+  'REJECTED',
+  'CANCELED',
+  'TIMED_OUT'
+];
+const attentionStatuses = ['FAILED', 'ROLLED_BACK', 'REJECTED', 'TIMED_OUT'];
+
+async function load(showProgress = false) {
+  if (showProgress) isLoading.value = true;
+  pageError.value = '';
+  try {
+    const [deviceList, jobList, firmwareList] = await Promise.all([
+      api<Device[]>('/devices'),
+      api<Job[]>('/jobs'),
+      api<Firmware[]>('/firmware')
+    ]);
+    devices.value = deviceList;
+    jobs.value = jobList;
+    firmware.value = firmwareList;
+    if (!devices.value.some((device) => device.id === form.deviceId)) {
+      form.deviceId = devices.value[0]?.id ?? '';
+    }
+    if (!deployableFirmware.value.some((entry) => entry.id === form.firmwareId)) {
+      form.firmwareId = deployableFirmware.value[0]?.id ?? '';
+    }
+    lastLoadedAt.value = new Date();
+  } catch (error) {
+    pageError.value = error instanceof Error ? error.message : 'Nie udało się pobrać jobów.';
+  } finally {
+    if (showProgress) isLoading.value = false;
+  }
 }
 
 async function createJob() {
+  if (createValidation.value.length) return;
+  createPending.value = true;
   message.value = '';
   errorMessage.value = '';
   try {
-    await api('/jobs', {
-      method: 'POST',
-      body: JSON.stringify(form)
-    });
-    message.value = 'Job został utworzony.';
+    const payload =
+      form.type === 'FIRMWARE_UPDATE'
+        ? { deviceId: form.deviceId, type: form.type, firmwareId: form.firmwareId }
+        : { deviceId: form.deviceId, type: form.type, s3Key: form.s3Key || undefined };
+    const created = await api<Job>('/jobs', { method: 'POST', body: JSON.stringify(payload) });
+    message.value = created.awsJobId
+      ? `Utworzono AWS IoT Job ${created.awsJobId}.`
+      : 'Job został utworzony.';
     await load();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Nie udało się utworzyć joba.';
+  } finally {
+    createPending.value = false;
   }
 }
 
 async function retry(id: string) {
+  actionJobId.value = id;
   message.value = '';
   errorMessage.value = '';
   try {
     await api(`/jobs/${id}/retry`, { method: 'POST' });
+    message.value = 'Operacja została skierowana do ponowienia.';
     await load();
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Nie udało się ponowić joba.';
+  } finally {
+    actionJobId.value = '';
   }
 }
 
 async function refresh(id: string) {
-  refreshingJobId.value = id;
+  actionJobId.value = id;
   message.value = '';
   errorMessage.value = '';
   try {
@@ -178,24 +561,95 @@ async function refresh(id: string) {
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : 'Nie udało się odświeżyć joba.';
   } finally {
-    refreshingJobId.value = '';
+    actionJobId.value = '';
   }
+}
+
+function resetFilters() {
+  searchQuery.value = '';
+  statusFilter.value = 'ALL';
+  typeFilter.value = 'ALL';
 }
 
 function deviceName(id: string) {
   return devices.value.find((device) => device.id === id)?.name ?? id;
 }
 
-onMounted(load);
-useRealtimeRefresh(['iot.job.result', 'iot.status'], load);
+function jobTypeInfo(type: JobType) {
+  return jobTypes.find((entry) => entry.value === type) ?? jobTypes[1]!;
+}
+
+function jobStatusLabel(status: string) {
+  const labels: Record<string, string> = {
+    QUEUED: 'W kolejce',
+    DOWNLOADING: 'Pobieranie',
+    INSTALLING: 'Instalacja',
+    TRIAL: 'Tryb próbny',
+    IN_PROGRESS: 'W toku',
+    SUCCEEDED: 'Zakończony',
+    FAILED: 'Błąd',
+    RETRYING: 'Ponawianie',
+    ROLLED_BACK: 'Rollback',
+    REJECTED: 'Odrzucony',
+    CANCELED: 'Anulowany',
+    TIMED_OUT: 'Przekroczono czas'
+  };
+  return labels[status.toUpperCase()] ?? status;
+}
+
+function statusTone(status: string) {
+  const normalized = status.toUpperCase();
+  if (normalized === 'SUCCEEDED') return 'is-success';
+  if (attentionStatuses.includes(normalized)) return 'is-error';
+  if (['DOWNLOADING', 'INSTALLING', 'TRIAL', 'IN_PROGRESS'].includes(normalized))
+    return 'is-active';
+  if (normalized === 'RETRYING') return 'is-warning';
+  return 'is-neutral';
+}
+
+function phaseLabel(phase?: string) {
+  return phase ? jobStatusLabel(phase.replaceAll('-', '_')) : '—';
+}
+
+function integrityLabel(status: string) {
+  const labels: Record<string, string> = {
+    PENDING: 'Oczekuje',
+    VALID: 'Potwierdzona',
+    INVALID: 'Nieprawidłowa'
+  };
+  return labels[status.toUpperCase()] ?? status;
+}
+
+function safeProgress(value: number) {
+  return Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
+}
+
+function shortId(value: string) {
+  return value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-5)}` : value;
+}
+
+function formatDateTime(value: string) {
+  return new Intl.DateTimeFormat('pl-PL', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit'
+  }).format(new Date(value));
+}
+
+watch(
+  () => form.type,
+  (type) => {
+    message.value = '';
+    errorMessage.value = '';
+    if (type === 'FIRMWARE_UPDATE' && !form.firmwareId) {
+      form.firmwareId = deployableFirmware.value[0]?.id ?? '';
+    }
+  }
+);
+
+onMounted(() => load(true));
+useRealtimeRefresh(['iot.job.result', 'iot.status'], () => load(false));
 </script>
 
-<style scoped>
-.table-scroll {
-  overflow-x: auto;
-}
-
-.job-progress {
-  min-width: 90px;
-}
-</style>
+<style src="../jobs.css"></style>
