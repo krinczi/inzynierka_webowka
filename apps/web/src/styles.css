@@ -243,12 +243,13 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 9px 14px;
-  border-radius: var(--radius-sm);
+  gap: 6px;
+  min-height: 36px;
+  padding: 7px 11px;
+  border-radius: 10px;
   border: 1px solid transparent;
-  font-weight: 800;
+  font-size: 0.82rem;
+  font-weight: 760;
   transition:
     transform 160ms ease,
     box-shadow 160ms ease,
@@ -264,7 +265,7 @@ a {
 }
 
 .icon-button {
-  width: 42px;
+  width: 38px;
   padding: 0;
   background: #ffffff;
   border-color: var(--border);

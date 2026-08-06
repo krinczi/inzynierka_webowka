@@ -14,7 +14,7 @@
         </div>
 
         <p class="eyebrow">Centrum operacyjne</p>
-        <h2 id="dashboard-heading">Flota pod kontrolą.</h2>
+        <h2 id="dashboard-heading">Przegląd floty</h2>
         <p class="dashboard-lead">
           Jedno miejsce do monitorowania urządzeń, reagowania na alarmy i prowadzenia bezpiecznych
           operacji serwisowych.
@@ -35,7 +35,7 @@
       <aside class="fleet-pulse-card" aria-label="Dostępność floty">
         <div class="fleet-pulse-header">
           <div>
-            <span class="fleet-pulse-kicker">Fleet pulse</span>
+            <span class="fleet-pulse-kicker">Dostępność</span>
             <strong>Dostępność urządzeń</strong>
           </div>
           <i class="pi pi-wave-pulse" aria-hidden="true" />
@@ -523,3 +523,4 @@ onMounted(loadDashboard);
 </script>
 
 <style src="../dashboard.css"></style>
+<style src="../sage-dashboard.css"></style>

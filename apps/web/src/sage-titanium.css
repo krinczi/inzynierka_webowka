@@ -1,0 +1,395 @@
+﻿/* Sage Titanium design system ------------------------------------------------ */
+:root {
+  color-scheme: light;
+  --canvas: #f3f3ef;
+  --canvas-deep: #e9ebe5;
+  --panel: rgba(255, 255, 252, 0.82);
+  --panel-soft: rgba(242, 244, 238, 0.84);
+  --panel-tint: #edf1e9;
+  --panel-solid: #fbfbf8;
+  --border: rgba(89, 99, 83, 0.15);
+  --border-strong: rgba(89, 99, 83, 0.26);
+  --text: #20241f;
+  --text-soft: #42483f;
+  --text-muted: #646b61;
+  --navy: #252a24;
+  --navy-soft: #333930;
+  --teal: #5f7259;
+  --teal-bright: #98aa8f;
+  --blue: #4f6878;
+  --amber: #87591f;
+  --red: #974b4b;
+  --green: #506a4b;
+  --sidebar: rgba(249, 249, 246, 0.88);
+  --sidebar-text: #626a5e;
+  --sidebar-active: rgba(113, 131, 106, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.78);
+  --glass-shadow: 0 18px 48px rgba(49, 57, 46, 0.075);
+  --shadow-xs: 0 1px 2px rgba(49, 57, 46, 0.04);
+  --shadow-sm: 0 10px 30px rgba(49, 57, 46, 0.06);
+  --shadow: 0 22px 58px rgba(49, 57, 46, 0.09);
+  --focus-ring: 0 0 0 4px rgba(113, 131, 106, 0.18);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #1d201c;
+  --canvas-deep: #171a17;
+  --panel: rgba(45, 49, 43, 0.82);
+  --panel-soft: rgba(53, 58, 51, 0.76);
+  --panel-tint: rgba(132, 151, 123, 0.14);
+  --panel-solid: #292d28;
+  --border: rgba(226, 231, 220, 0.11);
+  --border-strong: rgba(226, 231, 220, 0.2);
+  --text: #eff1eb;
+  --text-soft: #d0d5cb;
+  --text-muted: #9ea69a;
+  --navy: #171a17;
+  --navy-soft: #242824;
+  --teal: #9eae95;
+  --teal-bright: #b5c4ac;
+  --blue: #91a6b2;
+  --amber: #d0a36e;
+  --red: #d78686;
+  --green: #9eae95;
+  --sidebar: rgba(31, 34, 30, 0.9);
+  --sidebar-text: #b7beb2;
+  --sidebar-active: rgba(158, 174, 149, 0.16);
+  --glass-highlight: rgba(255, 255, 255, 0.075);
+  --glass-shadow: 0 22px 60px rgba(0, 0, 0, 0.22);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.14);
+  --shadow-sm: 0 12px 34px rgba(0, 0, 0, 0.18);
+  --shadow: 0 24px 68px rgba(0, 0, 0, 0.25);
+  --focus-ring: 0 0 0 4px rgba(158, 174, 149, 0.2);
+}
+
+html {
+  background: var(--canvas);
+  transition: background 220ms ease;
+}
+
+body {
+  background:
+    radial-gradient(circle at 96% -8%, rgba(143, 160, 134, 0.14), transparent 30rem),
+    radial-gradient(circle at 8% 105%, rgba(180, 187, 174, 0.13), transparent 34rem), var(--canvas);
+  color: var(--text);
+  transition:
+    color 220ms ease,
+    background 220ms ease;
+}
+
+.app-shell {
+  background: transparent;
+}
+
+.sidebar {
+  gap: 24px;
+  padding: 22px 16px;
+  border-right-color: var(--border);
+  background: linear-gradient(115deg, var(--glass-highlight), transparent 24%), var(--sidebar);
+  color: var(--text);
+  box-shadow: 10px 0 40px rgba(49, 57, 46, 0.035);
+  backdrop-filter: blur(24px) saturate(120%);
+}
+
+.brand {
+  gap: 11px;
+  padding: 4px 6px;
+}
+
+.brand-mark {
+  width: 40px;
+  height: 40px;
+  border-color: rgba(113, 131, 106, 0.24);
+  border-radius: 13px;
+  background: linear-gradient(145deg, #a9b8a1, #74846e);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 9px 22px rgba(69, 82, 64, 0.16);
+  color: #1e251d;
+  font-size: 0.7rem;
+}
+
+.brand-copy {
+  display: grid;
+  gap: 1px;
+}
+
+.brand-copy strong {
+  color: var(--text);
+  font-size: 0.88rem;
+  letter-spacing: -0.01em;
+}
+
+.brand-copy small {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.nav-list {
+  gap: 4px;
+  flex: 1;
+}
+
+.nav-list a {
+  min-height: 44px;
+  border-radius: 12px;
+  color: var(--sidebar-text);
+}
+
+.nav-list a.router-link-active,
+.nav-list a:hover {
+  border-color: var(--border);
+  background: var(--sidebar-active);
+  color: var(--text);
+}
+
+.nav-list a.router-link-active {
+  background:
+    linear-gradient(110deg, rgba(255, 255, 255, 0.25), transparent 58%), var(--sidebar-active);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.nav-list a:hover {
+  transform: translateX(2px);
+}
+
+.sidebar-status {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--glass-highlight), transparent 65%), var(--panel-soft);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.sidebar-status-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--sidebar-active);
+  color: var(--teal);
+}
+
+.sidebar-status > span:last-child {
+  display: grid;
+  gap: 2px;
+}
+
+.sidebar-status strong {
+  font-size: 0.76rem;
+}
+
+.sidebar-status small {
+  color: var(--text-muted);
+  font-size: 0.65rem;
+}
+
+.content {
+  padding: 24px clamp(22px, 3vw, 48px) 50px;
+}
+
+.topbar {
+  min-height: 58px;
+  margin-bottom: 22px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar h1,
+.auth-panel h1 {
+  color: var(--text);
+  font-size: clamp(1.55rem, 2vw, 2rem);
+}
+
+.theme-toggle {
+  border-radius: 999px;
+}
+
+.user-chip,
+.status-badge,
+.metric-chip,
+.icon-button,
+.secondary-button {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 72%), var(--panel);
+  color: var(--text-soft);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  backdrop-filter: blur(14px);
+}
+
+.primary-button {
+  background: linear-gradient(145deg, #87977f, #66785f);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 10px 24px rgba(78, 94, 72, 0.18);
+  color: #fff;
+}
+
+.panel,
+.auth-panel,
+.table-panel,
+.device-card,
+.metric-card {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 42%), var(--panel);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--shadow-sm);
+  backdrop-filter: blur(18px) saturate(115%);
+}
+
+.form-grid label,
+.field,
+.event-main span:last-child {
+  color: var(--text-soft);
+}
+
+.form-grid input,
+.form-grid select,
+.form-grid textarea,
+.field input,
+.field select,
+.field textarea {
+  border-color: var(--border);
+  background: var(--panel-solid);
+  color: var(--text);
+}
+
+.data-table th,
+.data-table td {
+  border-bottom-color: var(--border);
+}
+
+:root[data-theme='dark'] .status-good {
+  border-color: rgba(158, 174, 149, 0.25);
+  background: rgba(112, 134, 104, 0.16);
+  color: #b4c5aa;
+}
+
+:root[data-theme='dark'] .status-muted {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.045);
+  color: #b9c0b5;
+}
+
+:root[data-theme='dark'] .status-warn {
+  border-color: rgba(208, 163, 110, 0.25);
+  background: rgba(180, 130, 69, 0.14);
+  color: #e0b987;
+}
+
+:root[data-theme='dark'] .status-danger,
+:root[data-theme='dark'] .error-box {
+  border-color: rgba(215, 134, 134, 0.25);
+  background: rgba(180, 95, 95, 0.14);
+  color: #e8a0a0;
+}
+
+@media (max-width: 1100px) {
+  .sidebar-status {
+    display: none;
+  }
+}
+
+/* Product UI restraint ----------------------------------------------------
+ * Keep the Sage Titanium palette, but use it as an operations interface
+ * rather than a decorative glassmorphism layer.
+ */
+:root {
+  --panel: #fbfbf8;
+  --panel-soft: #f0f2ed;
+  --panel-solid: #fdfdfa;
+  --sidebar: #f7f7f3;
+  --glass-highlight: transparent;
+  --glass-shadow: none;
+  --shadow-xs: 0 1px 2px rgba(49, 57, 46, 0.04);
+  --shadow-sm: 0 1px 3px rgba(49, 57, 46, 0.055);
+  --shadow: 0 4px 14px rgba(49, 57, 46, 0.07);
+}
+
+:root[data-theme='dark'] {
+  --panel: #292d28;
+  --panel-soft: #30352f;
+  --panel-solid: #2c302b;
+  --sidebar: #1f221e;
+  --glass-highlight: transparent;
+  --glass-shadow: none;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.12);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.16);
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+}
+
+body {
+  background: var(--canvas);
+}
+
+.sidebar {
+  background: var(--sidebar);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.brand-mark {
+  border-radius: 9px;
+  background: var(--panel-tint);
+  box-shadow: none;
+  color: var(--teal);
+}
+
+.nav-list a {
+  border-radius: 8px;
+}
+
+.nav-list a.router-link-active {
+  background: var(--sidebar-active);
+  box-shadow: none;
+}
+
+.nav-list a:hover {
+  transform: none;
+}
+
+.sidebar-status {
+  border-radius: 10px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+.user-chip,
+.theme-toggle,
+.icon-button,
+.secondary-button {
+  background: var(--panel-solid);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.primary-button {
+  background: #66785f;
+  box-shadow: none;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: #5b6d55;
+}
+
+.panel,
+.device-card,
+.metric-card {
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
+  backdrop-filter: none;
+}
+
+.eyebrow,
+.panel-kicker {
+  letter-spacing: 0.025em;
+  text-transform: none;
+}

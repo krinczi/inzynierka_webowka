@@ -10,7 +10,7 @@
           <span>{{ lastReportLabel }}</span>
         </div>
         <p class="eyebrow">Zarządzanie stanem</p>
-        <h2>Jedna konfiguracja. Pełna zgodność.</h2>
+        <h2>Konfiguracja urządzeń</h2>
         <p>
           Definiuj parametry pracy, śledź synchronizację z chmurą i upewnij się, że urządzenie
           zastosowało właściwą wersję ustawień.
@@ -133,11 +133,15 @@
           <label class="configuration-device-select">
             <span class="sr-only">Urządzenie</span>
             <i class="pi pi-microchip" />
-            <select v-model="selectedDeviceId" @change="handleDeviceChange">
+            <AppSelect
+              v-model="selectedDeviceId"
+              menu-label="Urządzenia"
+              @change="handleDeviceChange"
+            >
               <option v-for="device in devices" :key="device.id" :value="device.id">
                 {{ device.name }}
               </option>
-            </select>
+            </AppSelect>
           </label>
           <span class="configuration-dirty-chip" :class="{ 'is-dirty': isDirty }">
             <span />
@@ -199,11 +203,11 @@
             <span>Poziom logowania</span>
             <span class="configuration-input-wrap">
               <i class="pi pi-align-left" />
-              <select v-model="form.diagnostics.logLevel">
+              <AppSelect v-model="form.diagnostics.logLevel" menu-label="Poziomy logowania">
                 <option v-for="level in logLevels" :key="level" :value="level">
                   {{ level }}
                 </option>
-              </select>
+              </AppSelect>
             </span>
           </label>
 
@@ -402,6 +406,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 

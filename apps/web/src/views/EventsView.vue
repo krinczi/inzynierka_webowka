@@ -10,7 +10,7 @@
           <span>{{ latestEventLabel }}</span>
         </div>
         <p class="eyebrow">Centrum zdarzeń</p>
-        <h2>Sygnały, które wymagają uwagi.</h2>
+        <h2>Alarmy i zdarzenia</h2>
         <p>
           Oceniaj priorytet alarmów, potwierdzaj reakcję operatora i zachowuj pełny obraz kondycji
           urządzeń.
@@ -100,12 +100,12 @@
           <span>Urządzenie</span>
           <span class="events-input-wrap">
             <i class="pi pi-microchip" />
-            <select v-model="filters.deviceId">
+            <AppSelect v-model="filters.deviceId" menu-label="Urządzenia">
               <option value="">Wszystkie urządzenia</option>
               <option v-for="device in devices" :key="device.id" :value="device.id">
                 {{ device.name }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -113,7 +113,7 @@
           <span>Priorytet</span>
           <span class="events-input-wrap">
             <i class="pi pi-exclamation-circle" />
-            <select v-model="filters.severity">
+            <AppSelect v-model="filters.severity" menu-label="Priorytety zdarzeń">
               <option value="">Wszystkie priorytety</option>
               <option
                 v-for="severity in severityOptions"
@@ -122,7 +122,7 @@
               >
                 {{ severity.label }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -130,12 +130,12 @@
           <span>Status obsługi</span>
           <span class="events-input-wrap">
             <i class="pi pi-flag" />
-            <select v-model="filters.status">
+            <AppSelect v-model="filters.status" menu-label="Statusy zdarzeń">
               <option value="">Wszystkie statusy</option>
               <option v-for="status in statusOptions" :key="status.value" :value="status.value">
                 {{ status.label }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -242,6 +242,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 

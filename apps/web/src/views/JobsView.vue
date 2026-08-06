@@ -7,7 +7,7 @@
           <span>{{ lastUpdateLabel }}</span>
         </div>
         <p class="eyebrow">Zdalne operacje</p>
-        <h2>Kontrolowane zadania. Pełna historia.</h2>
+        <h2>Zadania zdalne</h2>
         <p>
           Uruchamiaj aktualizacje OTA i operacje serwisowe, obserwuj każdą fazę wykonania oraz
           reaguj na błędy bez utraty śladu audytowego.
@@ -71,12 +71,12 @@
           <span>Urządzenie docelowe</span>
           <span class="jobs-input-wrap">
             <i class="pi pi-microchip" />
-            <select v-model="form.deviceId">
+            <AppSelect v-model="form.deviceId" menu-label="Urządzenia docelowe">
               <option value="" disabled>Wybierz urządzenie</option>
               <option v-for="device in devices" :key="device.id" :value="device.id">
                 {{ device.name }} · {{ device.deviceId }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -84,11 +84,11 @@
           <span>Typ operacji</span>
           <span class="jobs-input-wrap">
             <i :class="jobTypeInfo(form.type).icon" />
-            <select v-model="form.type">
+            <AppSelect v-model="form.type" menu-label="Typy operacji">
               <option v-for="type in jobTypes" :key="type.value" :value="type.value">
                 {{ type.label }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -96,12 +96,12 @@
           <span>Podpisane wydanie</span>
           <span class="jobs-input-wrap">
             <i class="pi pi-verified" />
-            <select v-model="form.firmwareId">
+            <AppSelect v-model="form.firmwareId" menu-label="Wydania firmware">
               <option value="" disabled>Wybierz wdrażalny pakiet</option>
               <option v-for="entry in deployableFirmware" :key="entry.id" :value="entry.id">
                 v{{ entry.imageVersion }} · {{ entry.fileName }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -214,21 +214,21 @@
         </label>
         <label>
           <span class="sr-only">Status joba</span>
-          <select v-model="statusFilter">
+          <AppSelect v-model="statusFilter" menu-label="Statusy jobów">
             <option value="ALL">Każdy status</option>
             <option v-for="status in availableStatuses" :key="status" :value="status">
               {{ jobStatusLabel(status) }}
             </option>
-          </select>
+          </AppSelect>
         </label>
         <label>
           <span class="sr-only">Typ joba</span>
-          <select v-model="typeFilter">
+          <AppSelect v-model="typeFilter" menu-label="Typy jobów">
             <option value="ALL">Każdy typ</option>
             <option v-for="type in jobTypes" :key="type.value" :value="type.value">
               {{ type.label }}
             </option>
-          </select>
+          </AppSelect>
         </label>
         <button class="secondary-button compact-button" type="button" @click="resetFilters">
           <i class="pi pi-filter-slash" /> Wyczyść
@@ -323,6 +323,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 

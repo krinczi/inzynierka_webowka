@@ -1,0 +1,1749 @@
+/* Shared Sage Titanium Glossy treatment for application views. */
+
+:is(
+  .devices-page,
+  .telemetry-page,
+  .events-page,
+  .diagnostics-page,
+  .configuration-page,
+  .provisioning-page,
+  .jobs-page,
+  .firmware-page
+) {
+  display: grid;
+  gap: 24px;
+  width: 100%;
+  max-width: 1520px;
+  margin: 0 auto;
+}
+
+/* Page overview ------------------------------------------------------------ */
+:is(
+  .devices-overview,
+  .telemetry-overview,
+  .events-overview,
+  .diagnostics-overview,
+  .configuration-overview,
+  .provisioning-overview,
+  .jobs-overview,
+  .firmware-overview
+) {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: 250px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(118deg, var(--glass-highlight), transparent 40%),
+    radial-gradient(circle at 88% 4%, rgba(137, 154, 129, 0.2), transparent 22rem), var(--panel);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+  color: var(--text);
+  backdrop-filter: blur(22px) saturate(120%);
+}
+
+:is(
+  .devices-overview,
+  .telemetry-overview,
+  .events-overview,
+  .diagnostics-overview,
+  .configuration-overview,
+  .provisioning-overview,
+  .jobs-overview,
+  .firmware-overview
+)::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0.27), transparent 30%);
+  content: '';
+  pointer-events: none;
+}
+
+:is(
+  .devices-overview,
+  .telemetry-overview,
+  .events-overview,
+  .diagnostics-overview,
+  .configuration-overview,
+  .provisioning-overview,
+  .jobs-overview,
+  .firmware-overview
+)::after {
+  z-index: -1;
+  right: -110px;
+  bottom: -210px;
+  width: 390px;
+  height: 390px;
+  border: 1px solid rgba(113, 131, 106, 0.12);
+  border-radius: 50%;
+  background: transparent;
+  box-shadow:
+    0 0 0 52px rgba(113, 131, 106, 0.03),
+    0 0 0 108px rgba(113, 131, 106, 0.016);
+}
+
+:is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  .eyebrow {
+  color: var(--teal);
+}
+
+:is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  h2 {
+  color: var(--text);
+  letter-spacing: -0.045em;
+}
+
+:is(
+    .devices-overview-copy,
+    .telemetry-overview-copy,
+    .events-overview-copy,
+    .diagnostics-overview-copy,
+    .configuration-overview-copy,
+    .provisioning-overview-copy,
+    .jobs-overview-copy,
+    .firmware-overview-copy
+  )
+  > p:not(.eyebrow) {
+  color: var(--text-muted);
+}
+
+:is(
+  .devices-live-chip,
+  .telemetry-live-chip,
+  .events-monitor-chip,
+  .diagnostics-monitor-chip,
+  .configuration-shadow-chip,
+  .provisioning-fleet-chip,
+  .jobs-aws-chip,
+  .firmware-ota-chip
+) {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 70%), var(--panel-soft);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  color: var(--text-soft);
+}
+
+:is(
+    .devices-live-chip,
+    .telemetry-live-chip,
+    .events-monitor-chip,
+    .diagnostics-monitor-chip,
+    .configuration-shadow-chip,
+    .provisioning-fleet-chip,
+    .jobs-aws-chip,
+    .firmware-ota-chip
+  )
+  > span {
+  background: var(--green);
+  box-shadow: 0 0 0 5px rgba(113, 131, 106, 0.13);
+}
+
+:is(
+  .devices-overview-stats,
+  .telemetry-overview-stats,
+  .events-overview-stats,
+  .diagnostics-overview-stats,
+  .configuration-overview-stats,
+  .provisioning-overview-stats,
+  .jobs-overview-stats,
+  .firmware-overview-stats
+) {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 48%), var(--panel-soft);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 16px 38px rgba(48, 58, 44, 0.07);
+  backdrop-filter: blur(18px);
+}
+
+:is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  > div {
+  border-color: var(--border);
+}
+
+:is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  :is(span, small) {
+  color: var(--text-muted);
+}
+
+:is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  strong {
+  color: var(--text);
+}
+
+:root:not([data-theme='dark'])
+  :is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  > div {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.58), transparent 72%), rgba(238, 241, 234, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  .primary-button {
+  border-color: rgba(91, 108, 84, 0.22);
+  background: linear-gradient(145deg, #87977f, #66785f);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    0 10px 24px rgba(67, 82, 62, 0.17);
+  color: #fff;
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  .primary-button:hover {
+  background: linear-gradient(145deg, #91a188, #6d8065);
+}
+
+/* Shared panels and cards -------------------------------------------------- */
+:is(
+  .device-create-panel,
+  .devices-catalog,
+  .modern-device-card,
+  .telemetry-metric-card,
+  .telemetry-filter-panel,
+  .telemetry-chart-panel,
+  .telemetry-table-panel,
+  .events-priority-card,
+  .events-filter-panel,
+  .events-feed-panel,
+  .event-modern-card,
+  .diagnostics-level-card,
+  .diagnostics-filter-panel,
+  .diagnostics-feed-panel,
+  .interaction-panel,
+  .diagnostic-log-card,
+  .configuration-sync-panel,
+  .configuration-editor-panel,
+  .configuration-form-card,
+  .configuration-comparison-panel,
+  .configuration-history-panel,
+  .provisioning-flow-panel,
+  .provisioning-security-panel,
+  .provisioning-service-panel,
+  .provisioning-activation-panel,
+  .provisioning-history-panel,
+  .jobs-create-panel,
+  .jobs-list-panel,
+  .job-card,
+  .firmware-repository-panel,
+  .firmware-upload-panel,
+  .firmware-release-card
+) {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 42%), var(--panel);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--shadow-sm);
+  color: var(--text);
+  backdrop-filter: blur(18px) saturate(115%);
+}
+
+:is(
+  .modern-device-card,
+  .telemetry-metric-card,
+  .events-priority-card,
+  .event-modern-card,
+  .diagnostics-level-card,
+  .diagnostic-log-card,
+  .job-card,
+  .firmware-release-card
+):hover {
+  border-color: var(--border-strong);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 44%), var(--panel);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--shadow);
+  transform: translateY(-2px);
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  :is(h2, h3, strong, code) {
+  color: var(--text);
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  :is(p, small, time, dd) {
+  color: var(--text-muted);
+}
+
+/* Inputs and controls ------------------------------------------------------ */
+:is(
+    .device-create-form,
+    .device-filters,
+    .telemetry-filter-form,
+    .events-filter-form,
+    .diagnostics-filter-form,
+    .interaction-form,
+    .configuration-editor-panel,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  :is(input, select, textarea) {
+  border-color: var(--border);
+  background: var(--panel-solid);
+  color: var(--text);
+  box-shadow: inset 0 1px 2px rgba(49, 57, 46, 0.035);
+}
+
+:is(
+  .device-search,
+  .device-select-filter,
+  .telemetry-input-wrap,
+  .events-input-wrap,
+  .diagnostics-input-wrap,
+  .configuration-input-wrap,
+  .configuration-device-select,
+  .provisioning-input-wrap,
+  .jobs-input-wrap,
+  .jobs-search,
+  .firmware-device-picker
+) {
+  border-color: var(--border);
+  background: var(--panel-solid);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  color: var(--text-muted);
+}
+
+:is(
+  .device-search,
+  .telemetry-input-wrap,
+  .events-input-wrap,
+  .diagnostics-input-wrap,
+  .configuration-input-wrap,
+  .configuration-device-select,
+  .provisioning-input-wrap,
+  .jobs-input-wrap,
+  .jobs-search,
+  .firmware-device-picker
+):focus-within {
+  border-color: var(--teal);
+  box-shadow: var(--focus-ring);
+}
+
+/* Compact information surfaces ------------------------------------------- */
+:is(
+  .device-facts > div,
+  .telemetry-chart-badges span,
+  .events-result-count,
+  .diagnostics-result-chip,
+  .interaction-current-state,
+  .configuration-sync-flow > article,
+  .configuration-metric-options span,
+  .configuration-switch-row,
+  .provisioning-flow article,
+  .provisioning-security-grid > div,
+  .provisioning-identity-card,
+  .jobs-selection-summary article,
+  .jobs-pipeline article,
+  .firmware-trust-flow article,
+  .firmware-trust-anchor,
+  .firmware-security-notes > div,
+  .firmware-target-summary
+) {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 72%), var(--panel-soft);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+:is(
+  .device-avatar,
+  .device-create-icon,
+  .telemetry-metric-icon,
+  .telemetry-device-cell > span,
+  .events-priority-icon,
+  .event-severity-icon,
+  .diagnostics-level-icon,
+  .diagnostic-log-icon,
+  .configuration-editor-copy > span,
+  .configuration-form-card > header > span,
+  .configuration-sync-icon,
+  .provisioning-flow-icon,
+  .provisioning-card-heading > span:first-child,
+  .provisioning-identity-card > span:first-child,
+  .jobs-heading-copy > span,
+  .job-card-identity > span,
+  .firmware-card-heading > span:first-child,
+  .firmware-dropzone-icon
+) {
+  border-color: var(--border);
+  background: var(--sidebar-active);
+  color: var(--teal);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+/* Tables and feeds --------------------------------------------------------- */
+:is(.telemetry-table, .configuration-comparison-table, .provisioning-token-table) {
+  border-color: var(--border);
+  background: transparent;
+}
+
+:is(
+  .telemetry-table th,
+  .telemetry-table td,
+  .configuration-comparison-row,
+  .provisioning-token-row
+) {
+  border-color: var(--border);
+  color: var(--text-soft);
+}
+
+:is(
+  .telemetry-table th,
+  .configuration-comparison-row.is-header,
+  .provisioning-token-row.is-header
+) {
+  background: var(--panel-soft);
+  color: var(--text-muted);
+}
+
+:is(.telemetry-table tbody tr, .configuration-comparison-row, .provisioning-token-row):hover {
+  background: var(--sidebar-active);
+}
+
+/* Feature-specific accents ------------------------------------------------ */
+.telemetry-metric-card {
+  --metric-color: var(--teal);
+  --metric-soft: var(--sidebar-active);
+}
+
+.telemetry-metric-card::before,
+.events-priority-card::before,
+.event-modern-card::before,
+.diagnostics-level-card::before,
+.diagnostic-log-card::before {
+  opacity: 0.72;
+}
+
+.telemetry-chart-wrap {
+  border-color: var(--border);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 70%), var(--panel-soft);
+}
+
+.configuration-sync-arrow > span,
+.flow-arrow,
+.jobs-pipeline article > i,
+.firmware-trust-flow article > i {
+  color: var(--teal);
+}
+
+.configuration-switch {
+  border-color: var(--border-strong);
+  background: var(--canvas-deep);
+}
+
+.configuration-switch-row > input:checked + .configuration-switch {
+  background: var(--teal);
+}
+
+.configuration-metric-options input:checked + span,
+.interaction-choice button.is-selected {
+  border-color: var(--teal);
+  background: var(--sidebar-active);
+  color: var(--text);
+}
+
+.firmware-dropzone {
+  border-color: var(--border-strong);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 70%), var(--panel-soft);
+  color: var(--text);
+}
+
+.firmware-dropzone:hover,
+.firmware-dropzone.has-file {
+  border-color: var(--teal);
+  background: var(--sidebar-active);
+}
+
+.job-progress,
+.jobs-pipeline article::before {
+  background: var(--canvas-deep);
+}
+
+.job-progress > span.is-active,
+.job-progress > span.is-success {
+  background: linear-gradient(90deg, #71836a, #9eae95);
+}
+
+/* Empty, feedback and error states ---------------------------------------- */
+:is(
+  .devices-empty-state,
+  .telemetry-empty-state,
+  .telemetry-chart-empty,
+  .events-empty-state,
+  .diagnostics-empty-state,
+  .configuration-empty-state,
+  .provisioning-empty-state,
+  .jobs-empty-state,
+  .firmware-empty-state
+) {
+  border-color: var(--border-strong);
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 68%), var(--panel-soft);
+  color: var(--text-muted);
+}
+
+:is(
+  .devices-alert,
+  .telemetry-alert,
+  .events-alert,
+  .diagnostics-alert,
+  .configuration-alert,
+  .provisioning-alert,
+  .jobs-alert,
+  .firmware-alert,
+  .provisioning-feedback.is-error,
+  .jobs-feedback.is-error,
+  .firmware-feedback.is-error
+) {
+  border-color: rgba(180, 95, 95, 0.24);
+  background: rgba(180, 95, 95, 0.1);
+  color: var(--red);
+}
+
+:is(
+  .device-success,
+  .interaction-message.is-success,
+  .configuration-feedback.is-success,
+  .provisioning-feedback.is-success,
+  .jobs-feedback.is-success,
+  .firmware-feedback.is-success
+) {
+  border-color: rgba(113, 131, 106, 0.26);
+  background: rgba(113, 131, 106, 0.11);
+  color: var(--green);
+}
+
+/* Authentication ---------------------------------------------------------- */
+.auth-screen {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 78% 8%, rgba(137, 154, 129, 0.2), transparent 24rem),
+    radial-gradient(circle at 12% 92%, rgba(180, 187, 174, 0.16), transparent 26rem), var(--canvas);
+}
+
+.auth-screen::before {
+  position: absolute;
+  z-index: -1;
+  top: -190px;
+  right: -150px;
+  width: 480px;
+  height: 480px;
+  border: 1px solid rgba(113, 131, 106, 0.13);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 62px rgba(113, 131, 106, 0.03),
+    0 0 0 128px rgba(113, 131, 106, 0.016);
+  content: '';
+}
+
+.auth-panel {
+  margin-top: clamp(18px, 8vh, 72px);
+  border-radius: 24px;
+  background: linear-gradient(145deg, var(--glass-highlight), transparent 42%), var(--panel);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    var(--glass-shadow);
+}
+
+.auth-panel .eyebrow {
+  color: var(--teal);
+}
+
+.auth-panel .primary-button,
+.auth-panel .secondary-button {
+  min-height: 38px;
+}
+
+/* Light theme contrast ---------------------------------------------------- */
+:root:not([data-theme='dark']) :is(.metric-temperature, .severity-alarm) {
+  --metric-color: #9a4b0b;
+  --severity-color: #9a4b0b;
+}
+
+:root:not([data-theme='dark']) :is(.metric-humidity, .severity-info, .log-info) {
+  --metric-color: #285caa;
+  --severity-color: #285caa;
+  --log-color: #285caa;
+}
+
+:root:not([data-theme='dark']) :is(.metric-voltage, .severity-warning) {
+  --metric-color: #745d00;
+  --severity-color: #745d00;
+}
+
+:root:not([data-theme='dark']) .metric-current {
+  --metric-color: #6541b2;
+}
+
+:root:not([data-theme='dark']) :is(.metric-signal, .log-trace) {
+  --metric-color: #087067;
+  --log-color: #087067;
+}
+
+:root:not([data-theme='dark']) .metric-generic {
+  --metric-color: #526174;
+}
+
+:root:not([data-theme='dark']) :is(.sync-applied, .event-status-resolved) {
+  --sync-color: #0e714b;
+  --status-color: #0e714b;
+}
+
+:root:not([data-theme='dark']) .sync-pending {
+  --sync-color: #87591f;
+}
+
+:root:not([data-theme='dark']) .sync-rejected {
+  --sync-color: #a32d3f;
+}
+
+:root:not([data-theme='dark']) .event-status-acknowledged {
+  --status-color: #526174;
+}
+
+:root:not([data-theme='dark']) .event-status-new {
+  --status-color: #a32d3f;
+}
+
+:root:not([data-theme='dark']) .provisioning-flow-number {
+  color: var(--text-muted);
+}
+
+:root:not([data-theme='dark']) .provisioning-service-chip {
+  color: #87591f;
+}
+
+:root:not([data-theme='dark'])
+  :is(
+    .provisioning-status-chip.is-success,
+    .job-status-chip.is-success,
+    .firmware-deploy-chip.is-ready
+  ) {
+  color: #0e714b;
+}
+
+:root:not([data-theme='dark'])
+  :is(
+    .provisioning-status-chip.is-warning,
+    .job-status-chip.is-warning,
+    .firmware-deploy-chip.is-local
+  ) {
+  color: #87591f;
+}
+
+:root:not([data-theme='dark']) :is(.provisioning-status-chip.is-error, .job-status-chip.is-error) {
+  color: #a32d3f;
+}
+
+:root:not([data-theme='dark'])
+  :is(.provisioning-status-chip.is-neutral, .job-status-chip.is-neutral) {
+  color: #526174;
+}
+
+:root:not([data-theme='dark']) .job-status-chip.is-active {
+  color: #285caa;
+}
+
+/* Dark theme refinements --------------------------------------------------- */
+:root[data-theme='dark']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  ) {
+  background:
+    linear-gradient(118deg, rgba(255, 255, 255, 0.05), transparent 40%),
+    radial-gradient(circle at 88% 4%, rgba(145, 163, 136, 0.13), transparent 22rem), var(--panel);
+}
+
+:root[data-theme='dark']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )::before {
+  background: linear-gradient(105deg, rgba(255, 255, 255, 0.045), transparent 30%);
+}
+
+:root[data-theme='dark'] :is(.json-preview, .configuration-json-details pre) {
+  border: 1px solid var(--border);
+  background: #171a17;
+  color: #c7d4bf;
+}
+
+:root[data-theme='dark'] .telemetry-chart-wrap {
+  background: rgba(25, 28, 25, 0.56);
+}
+
+/* Dark theme hardening -----------------------------------------------------
+ * Legacy view styles still contain literal light surfaces. Keep this layer
+ * deliberately explicit and scoped to dark mode so lazy-loaded page CSS can
+ * never reintroduce white cards, controls or hover states.
+ */
+:root[data-theme='dark'] {
+  --dark-raised: #2a2e29;
+  --dark-raised-strong: #31362f;
+  --dark-inset: #222622;
+  --dark-hover: #363c34;
+  --dark-sage-soft: rgba(158, 174, 149, 0.14);
+  --dark-blue-soft: rgba(105, 145, 201, 0.14);
+  --dark-violet-soft: rgba(151, 125, 207, 0.14);
+  --dark-amber-soft: rgba(208, 163, 110, 0.14);
+  --dark-red-soft: rgba(215, 134, 134, 0.14);
+}
+
+:root[data-theme='dark']
+  :is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  :is(input, select, textarea, .device-search) {
+  border-color: var(--border) !important;
+  background: var(--dark-inset) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  :is(input, textarea)::placeholder {
+  color: var(--text-muted) !important;
+  opacity: 0.82;
+}
+
+:root[data-theme='dark']
+  :is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  :is(.secondary-button, .icon-button):hover:not(:disabled) {
+  border-color: var(--border-strong) !important;
+  background: var(--dark-hover) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .device-create-panel,
+    .devices-catalog,
+    .modern-device-card,
+    .events-priority-card,
+    .events-filter-panel,
+    .events-feed-panel,
+    .event-modern-card,
+    .diagnostics-level-card,
+    .diagnostics-filter-panel,
+    .diagnostics-feed-panel,
+    .interaction-panel,
+    .diagnostic-log-card,
+    .configuration-sync-panel,
+    .configuration-editor-panel,
+    .configuration-form-card,
+    .configuration-comparison-panel,
+    .configuration-history-panel,
+    .jobs-create-panel,
+    .jobs-pipeline-panel,
+    .jobs-list-panel,
+    .job-card,
+    .firmware-trust-panel,
+    .firmware-upload-panel,
+    .firmware-repository-panel,
+    .firmware-release-card
+  ) {
+  border-color: var(--border) !important;
+  background:
+    linear-gradient(145deg, var(--glass-highlight), transparent 44%), var(--panel) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .modern-device-card,
+    .events-priority-card,
+    .event-modern-card,
+    .diagnostics-level-card,
+    .diagnostic-log-card,
+    .job-card,
+    .firmware-release-card
+  ):hover {
+  border-color: var(--border-strong) !important;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.09), transparent 46%), var(--dark-raised-strong) !important;
+  color: var(--text) !important;
+}
+
+/* Devices */
+:root[data-theme='dark']
+  :is(
+    .device-avatar,
+    .device-avatar.is-offline,
+    .device-facts > div,
+    .devices-empty-state,
+    .device-card-skeleton
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised) !important;
+  color: var(--teal) !important;
+}
+
+:root[data-theme='dark'] .device-card-skeleton span {
+  background: linear-gradient(90deg, #292e28 25%, #353b33 50%, #292e28 75%) !important;
+  background-size: 200% 100% !important;
+}
+
+/* Jobs */
+:root[data-theme='dark']
+  :is(
+    .jobs-selection-summary,
+    .jobs-selection-summary article,
+    .jobs-pipeline article,
+    .jobs-filters,
+    .job-card > header,
+    .job-details-grid > div,
+    .job-no-action
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .jobs-selection-summary article > span,
+    .jobs-pipeline article > span,
+    .job-card-identity > span
+  ) {
+  background: var(--dark-sage-soft) !important;
+  color: var(--teal) !important;
+}
+
+:root[data-theme='dark'] :is(.jobs-pipeline article > i, .firmware-trust-flow article > i) {
+  border-color: var(--border-strong) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--teal-bright) !important;
+}
+
+:root[data-theme='dark'] :is(.jobs-pipeline-chip, .job-status-chip.is-success) {
+  border-color: rgba(158, 174, 149, 0.28) !important;
+  background: var(--dark-sage-soft) !important;
+  color: #b9c9b0 !important;
+}
+
+:root[data-theme='dark'] .job-status-chip.is-active {
+  border-color: rgba(145, 166, 178, 0.3) !important;
+  background: var(--dark-blue-soft) !important;
+  color: #abc1cd !important;
+}
+
+:root[data-theme='dark'] .job-status-chip.is-warning {
+  border-color: rgba(208, 163, 110, 0.3) !important;
+  background: var(--dark-amber-soft) !important;
+  color: #e2b984 !important;
+}
+
+:root[data-theme='dark'] .job-status-chip.is-error {
+  border-color: rgba(215, 134, 134, 0.3) !important;
+  background: var(--dark-red-soft) !important;
+  color: #eba0a0 !important;
+}
+
+:root[data-theme='dark'] .job-status-chip.is-neutral {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-soft) !important;
+}
+
+:root[data-theme='dark'] .jobs-list-heading > span {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-soft) !important;
+}
+
+/* Firmware */
+:root[data-theme='dark']
+  :is(
+    .firmware-trust-flow article,
+    .firmware-trust-anchor,
+    .firmware-dropzone,
+    .firmware-security-notes > div,
+    .firmware-target-summary,
+    .firmware-release-card > header,
+    .firmware-release-details > div,
+    .firmware-hash-row
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .firmware-trust-flow article > span,
+    .firmware-trust-anchor > span,
+    .firmware-card-heading > span:first-child,
+    .firmware-dropzone-icon,
+    .firmware-target-summary > span,
+    .firmware-version
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-sage-soft) !important;
+  color: var(--teal-bright) !important;
+}
+
+:root[data-theme='dark'] :is(.firmware-trust-status, .firmware-deploy-chip.is-ready) {
+  border-color: rgba(158, 174, 149, 0.28) !important;
+  background: var(--dark-sage-soft) !important;
+  color: #b9c9b0 !important;
+}
+
+:root[data-theme='dark'] :is(.firmware-admin-chip, .firmware-deploy-chip.is-local) {
+  border-color: rgba(151, 125, 207, 0.28) !important;
+  background: var(--dark-violet-soft) !important;
+  color: #c2afe9 !important;
+}
+
+:root[data-theme='dark'] .firmware-dropzone:hover,
+:root[data-theme='dark'] .firmware-dropzone.has-file {
+  border-color: var(--teal) !important;
+  background: var(--dark-hover) !important;
+}
+
+/* Configuration */
+:root[data-theme='dark']
+  :is(
+    .configuration-sync-flow > article,
+    .configuration-form-card,
+    .configuration-switch-row,
+    .configuration-metric-options span,
+    .configuration-comparison-row,
+    .configuration-history-list article
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .configuration-sync-arrow i,
+    .configuration-editor-copy > span,
+    .configuration-form-card > header > span,
+    .configuration-history-list article > span
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-sage-soft) !important;
+  color: var(--teal-bright) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .configuration-dirty-chip,
+    .configuration-match-chip,
+    .configuration-history-heading > span,
+    .configuration-sync-badge
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-soft) !important;
+}
+
+:root[data-theme='dark']
+  :is(.configuration-comparison-row:not(.is-header), .configuration-history-list article):hover {
+  background: var(--dark-hover) !important;
+  color: var(--text) !important;
+}
+
+/* Diagnostics */
+:root[data-theme='dark']
+  :is(
+    .interaction-choice > div,
+    .interaction-current-state,
+    .diagnostics-filter-context,
+    .diagnostic-log-card
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark']
+  :is(
+    .diagnostics-panel-copy > span,
+    .interaction-current-state > span,
+    .diagnostics-filter-context > span,
+    .diagnostic-log-icon
+  ) {
+  border-color: var(--border) !important;
+  background: var(--dark-violet-soft) !important;
+  color: #c2afe9 !important;
+}
+
+:root[data-theme='dark']
+  :is(.interaction-state-chip, .diagnostics-result-chip, .interaction-choice button.is-selected) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-soft) !important;
+}
+
+:root[data-theme='dark'] .interaction-choice button:hover:not(:disabled) {
+  background: var(--dark-hover) !important;
+  color: var(--text) !important;
+}
+
+:root[data-theme='dark'] .diagnostic-level-badge {
+  border: 1px solid rgba(145, 166, 178, 0.25);
+  background: var(--dark-blue-soft) !important;
+  color: #abc1cd !important;
+}
+
+/* Events */
+:root[data-theme='dark'] :is(.events-filter-count, .events-result-count, .event-modern-card code) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-soft) !important;
+}
+
+:root[data-theme='dark']
+  :is(.events-panel-copy > span, .events-priority-icon, .event-severity-icon) {
+  border-color: var(--border) !important;
+  background: var(--dark-amber-soft) !important;
+  color: var(--amber) !important;
+}
+
+:root[data-theme='dark'] .events-filter-copy > span {
+  border-color: var(--border) !important;
+  background: var(--dark-amber-soft) !important;
+  color: var(--amber) !important;
+}
+
+:root[data-theme='dark'] .event-severity-badge {
+  border: 1px solid color-mix(in srgb, var(--severity-color) 34%, transparent);
+  background: color-mix(in srgb, var(--severity-color) 15%, transparent) !important;
+  color: color-mix(in srgb, var(--severity-color) 55%, white) !important;
+}
+
+/* Dark theme state surfaces ------------------------------------------------ */
+:root[data-theme='dark'] .telemetry-metric-chip {
+  border: 1px solid color-mix(in srgb, var(--metric-color) 28%, transparent);
+  background: color-mix(in srgb, var(--metric-color) 14%, var(--dark-raised-strong)) !important;
+  color: color-mix(in srgb, var(--metric-color) 52%, white) !important;
+}
+
+:root[data-theme='dark'] .event-status-new {
+  --status-color: #eba0a0;
+}
+
+:root[data-theme='dark'] .event-status-acknowledged {
+  --status-color: #b7c5d5;
+}
+
+:root[data-theme='dark'] .event-status-resolved {
+  --status-color: #b9c9b0;
+}
+
+:root[data-theme='dark'] .provisioning-mode-chip {
+  border-color: rgba(158, 174, 149, 0.28) !important;
+  background: var(--dark-sage-soft) !important;
+  color: #b9c9b0 !important;
+}
+
+:root[data-theme='dark'] .provisioning-service-chip {
+  border-color: rgba(208, 163, 110, 0.3) !important;
+  background: var(--dark-amber-soft) !important;
+  color: #e2b984 !important;
+}
+
+:root[data-theme='dark'] .provisioning-status-chip.is-success {
+  border-color: rgba(158, 174, 149, 0.28) !important;
+  background: var(--dark-sage-soft) !important;
+  color: #b9c9b0 !important;
+}
+
+:root[data-theme='dark'] .provisioning-status-chip.is-warning {
+  border-color: rgba(208, 163, 110, 0.3) !important;
+  background: var(--dark-amber-soft) !important;
+  color: #e2b984 !important;
+}
+
+:root[data-theme='dark'] .provisioning-status-chip.is-error {
+  border-color: rgba(215, 134, 134, 0.3) !important;
+  background: var(--dark-red-soft) !important;
+  color: #eba0a0 !important;
+}
+
+:root[data-theme='dark'] :is(.provisioning-status-chip.is-neutral, .provisioning-history-count) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-soft) !important;
+}
+
+:root[data-theme='dark'] .provisioning-validation {
+  border-color: rgba(215, 134, 134, 0.3) !important;
+  background: var(--dark-red-soft) !important;
+  color: #eba0a0 !important;
+}
+
+:root[data-theme='dark']
+  :is(.provisioning-security-grid > div > span, .provisioning-flow .flow-arrow) {
+  border-color: var(--border) !important;
+  background: var(--dark-sage-soft) !important;
+  color: var(--teal-bright) !important;
+}
+
+:root[data-theme='dark'] .configuration-switch > span {
+  background: var(--text-soft) !important;
+}
+
+/* Devices catalog alignment ------------------------------------------------ */
+.devices-catalog {
+  padding: clamp(22px, 2.4vw, 32px);
+}
+
+.devices-catalog-header {
+  display: grid;
+  grid-template-columns: minmax(170px, 0.24fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: end;
+}
+
+.device-filters {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(220px, 0.65fr) minmax(220px, 0.65fr);
+  gap: 10px;
+  width: 100%;
+}
+
+.device-search,
+.device-select-filter,
+.device-select-filter select {
+  width: 100%;
+  min-width: 0;
+}
+
+/* Refined native controls --------------------------------------------------
+ * Keep the reliable semantics of native form elements, while replacing the
+ * platform chrome that clashes with the Sage Titanium design system.
+ */
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  select:not([multiple]) {
+  appearance: none;
+  padding-right: 38px !important;
+  border-radius: 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23768073' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 13px center !important;
+  background-size: 14px 14px !important;
+  color-scheme: light;
+  cursor: pointer;
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  select
+  option {
+  background: var(--panel-solid);
+  color: var(--text);
+}
+
+:root[data-theme='dark']
+  :is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  select:not([multiple]) {
+  background-color: var(--dark-inset) !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23aeb7aa' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 13px center !important;
+  background-size: 14px 14px !important;
+  color-scheme: dark;
+}
+
+:root[data-theme='dark']
+  :is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  select
+  option {
+  background: var(--dark-inset);
+  color: var(--text);
+}
+
+:root[data-theme='dark']
+  :is(.telemetry-result-count, .telemetry-table-count, .telemetry-chart-badges span) {
+  border-color: var(--border) !important;
+  background: var(--dark-raised-strong) !important;
+  color: var(--text-muted) !important;
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  input[type='number']::-webkit-inner-spin-button,
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  input[type='number']::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+:is(.telemetry-filter-actions, .events-filter-actions, .diagnostics-filter-actions) {
+  gap: 7px;
+}
+
+:is(.telemetry-filter-actions, .events-filter-actions, .diagnostics-filter-actions)
+  :is(.primary-button, .secondary-button) {
+  min-height: 36px !important;
+  padding: 6px 10px;
+  border-radius: 10px;
+  gap: 6px;
+  font-size: 0.76rem;
+  font-weight: 720;
+  letter-spacing: -0.005em;
+}
+
+:is(.telemetry-filter-actions, .events-filter-actions, .diagnostics-filter-actions)
+  .primary-button {
+  background: linear-gradient(145deg, #87967f, #71806b);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 5px 13px rgba(65, 78, 61, 0.16);
+}
+
+:is(.telemetry-filter-actions, .events-filter-actions, .diagnostics-filter-actions) button i {
+  font-size: 0.78rem;
+}
+
+/* Compact action scale -----------------------------------------------------
+ * Page-specific styles used to enlarge hero actions back to 46px. Keep one
+ * authoritative scale for every standard action, including auth screens.
+ */
+:is(.app-shell, .auth-screen) :is(.primary-button, .secondary-button, .danger-button) {
+  min-height: 36px !important;
+  padding: 7px 11px !important;
+  border-radius: 10px !important;
+  gap: 6px !important;
+  font-size: 0.82rem !important;
+  font-weight: 760 !important;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+:is(.app-shell, .auth-screen) .primary-button {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 6px 16px rgba(65, 78, 61, 0.16) !important;
+}
+
+.app-shell .icon-button {
+  width: 38px !important;
+  min-width: 38px;
+  min-height: 36px !important;
+  padding: 0 !important;
+  border-radius: 10px !important;
+  font-size: 0.82rem !important;
+}
+
+@media (max-width: 1400px) and (min-width: 841px) {
+  .devices-overview {
+    grid-template-columns: minmax(300px, 0.9fr) minmax(400px, 1.1fr);
+    gap: clamp(24px, 3vw, 42px);
+  }
+
+  .devices-overview h2 {
+    font-size: clamp(2.55rem, 4vw, 3.25rem);
+  }
+}
+
+@media (max-width: 1180px) {
+  .devices-catalog-header {
+    grid-template-columns: 1fr;
+    align-items: start;
+  }
+}
+
+@media (max-width: 840px) {
+  .device-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .device-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 620px) {
+  .devices-catalog {
+    padding: 18px;
+  }
+
+  .device-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .device-search {
+    grid-column: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .modern-device-card,
+    .telemetry-metric-card,
+    .events-priority-card,
+    .event-modern-card,
+    .diagnostics-level-card,
+    .diagnostic-log-card,
+    .job-card,
+    .firmware-release-card
+  ) {
+    transition: none;
+  }
+}
+
+/* Operational UI restraint ------------------------------------------------
+ * The application keeps its information architecture and status language,
+ * while decorative landing-page patterns are deliberately reduced.
+ */
+:is(
+  .devices-overview,
+  .telemetry-overview,
+  .events-overview,
+  .diagnostics-overview,
+  .configuration-overview,
+  .provisioning-overview,
+  .jobs-overview,
+  .firmware-overview
+) {
+  min-height: 210px;
+  padding: clamp(24px, 3vw, 36px);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
+  backdrop-filter: none;
+}
+
+:is(
+  .devices-overview,
+  .telemetry-overview,
+  .events-overview,
+  .diagnostics-overview,
+  .configuration-overview,
+  .provisioning-overview,
+  .jobs-overview,
+  .firmware-overview
+)::before,
+:is(
+  .devices-overview,
+  .telemetry-overview,
+  .events-overview,
+  .diagnostics-overview,
+  .configuration-overview,
+  .provisioning-overview,
+  .jobs-overview,
+  .firmware-overview
+)::after {
+  display: none;
+}
+
+:is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  h2 {
+  max-width: 760px;
+  font-size: clamp(2rem, 3vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+}
+
+:is(
+  .devices-live-chip,
+  .telemetry-live-chip,
+  .events-monitor-chip,
+  .diagnostics-monitor-chip,
+  .configuration-shadow-chip,
+  .provisioning-fleet-chip,
+  .jobs-aws-chip,
+  .firmware-ota-chip
+) {
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:is(
+  .devices-overview-stats,
+  .telemetry-overview-stats,
+  .events-overview-stats,
+  .diagnostics-overview-stats,
+  .configuration-overview-stats,
+  .provisioning-overview-stats,
+  .jobs-overview-stats,
+  .firmware-overview-stats
+) {
+  border-radius: 12px;
+  background: var(--panel-soft);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  > div {
+  background: transparent;
+  box-shadow: none;
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  .primary-button {
+  background: #66785f;
+  box-shadow: none;
+}
+
+:is(
+    .devices-page,
+    .telemetry-page,
+    .events-page,
+    .diagnostics-page,
+    .configuration-page,
+    .provisioning-page,
+    .jobs-page,
+    .firmware-page
+  )
+  .primary-button:hover:not(:disabled) {
+  background: #5b6d55;
+}
+
+:is(
+  .device-create-panel,
+  .devices-catalog,
+  .modern-device-card,
+  .telemetry-metric-card,
+  .telemetry-filter-panel,
+  .telemetry-chart-panel,
+  .telemetry-table-panel,
+  .events-priority-card,
+  .events-filter-panel,
+  .events-feed-panel,
+  .event-modern-card,
+  .diagnostics-level-card,
+  .diagnostics-filter-panel,
+  .diagnostics-feed-panel,
+  .interaction-panel,
+  .diagnostic-log-card,
+  .configuration-sync-panel,
+  .configuration-editor-panel,
+  .configuration-form-card,
+  .configuration-comparison-panel,
+  .configuration-history-panel,
+  .provisioning-flow-panel,
+  .provisioning-security-panel,
+  .provisioning-service-panel,
+  .provisioning-activation-panel,
+  .provisioning-history-panel,
+  .jobs-create-panel,
+  .jobs-pipeline-panel,
+  .jobs-list-panel,
+  .job-card,
+  .firmware-trust-panel,
+  .firmware-upload-panel,
+  .firmware-repository-panel,
+  .firmware-release-card
+) {
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
+  backdrop-filter: none;
+}
+
+:is(
+  .modern-device-card,
+  .telemetry-metric-card,
+  .events-priority-card,
+  .event-modern-card,
+  .diagnostics-level-card,
+  .diagnostic-log-card,
+  .job-card,
+  .firmware-release-card
+):hover {
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+  transform: none;
+}
+
+:is(
+  .device-facts > div,
+  .telemetry-filter-context,
+  .events-filter-context,
+  .diagnostics-filter-context,
+  .configuration-sync-flow > article,
+  .configuration-metric-options span,
+  .configuration-switch-row,
+  .provisioning-flow article,
+  .provisioning-security-grid > div,
+  .provisioning-identity-card,
+  .jobs-selection-summary article,
+  .jobs-pipeline article,
+  .firmware-trust-flow article,
+  .firmware-security-notes > div,
+  .firmware-target-summary
+) {
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+.telemetry-chart-wrap,
+.firmware-dropzone,
+:is(
+  .devices-empty-state,
+  .telemetry-empty-state,
+  .events-empty-state,
+  .diagnostics-empty-state,
+  .configuration-empty-state,
+  .provisioning-empty-state,
+  .jobs-empty-state,
+  .firmware-empty-state
+) {
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:is(.app-shell, .auth-screen) .primary-button {
+  box-shadow: none !important;
+}
+
+.auth-screen {
+  background: var(--canvas);
+}
+
+.auth-screen::before {
+  display: none;
+}
+
+.auth-panel {
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+
+:is(
+    .devices-overview-meta,
+    .telemetry-overview-meta,
+    .events-overview-meta,
+    .diagnostics-overview-meta,
+    .configuration-overview-meta,
+    .provisioning-overview-meta,
+    .jobs-overview-meta,
+    .firmware-overview-meta
+  )
+  > span:not([class]) {
+  color: var(--text-muted);
+}

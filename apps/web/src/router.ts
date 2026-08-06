@@ -12,6 +12,7 @@ import LoginView from './views/LoginView.vue';
 import ProvisioningView from './views/ProvisioningView.vue';
 import RegisterView from './views/RegisterView.vue';
 import TelemetryView from './views/TelemetryView.vue';
+import './sage-pages.css';
 
 export const router = createRouter({
   history: createWebHistory(),

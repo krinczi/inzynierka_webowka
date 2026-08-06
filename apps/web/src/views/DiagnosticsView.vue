@@ -10,7 +10,7 @@
           <span>{{ latestLogLabel }}</span>
         </div>
         <p class="eyebrow">Centrum serwisowe</p>
-        <h2>Widzisz, co dzieje się wewnątrz.</h2>
+        <h2>Diagnostyka urządzeń</h2>
         <p>
           Analizuj logi urządzenia, wychwytuj anomalie i uruchamiaj czasową sesję serwisową bez
           utraty kontroli nad systemem.
@@ -116,11 +116,15 @@
             <span>Urządzenie serwisowane</span>
             <span class="diagnostics-input-wrap">
               <i class="pi pi-microchip" />
-              <select v-model="selectedDeviceId" @change="refreshSelectedDevice()">
+              <AppSelect
+                v-model="selectedDeviceId"
+                menu-label="Urządzenia serwisowane"
+                @change="refreshSelectedDevice()"
+              >
                 <option v-for="device in devices" :key="device.id" :value="device.id">
                   {{ device.name }}
                 </option>
-              </select>
+              </AppSelect>
             </span>
           </label>
 
@@ -216,12 +220,12 @@
             <span>Poziom logu</span>
             <span class="diagnostics-input-wrap">
               <i class="pi pi-align-left" />
-              <select v-model="filters.level">
+              <AppSelect v-model="filters.level" menu-label="Poziomy logowania">
                 <option value="">Wszystkie poziomy</option>
                 <option v-for="level in logLevelOptions" :key="level.value" :value="level.value">
                   {{ level.label }}
                 </option>
-              </select>
+              </AppSelect>
             </span>
           </label>
 
@@ -304,6 +308,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 

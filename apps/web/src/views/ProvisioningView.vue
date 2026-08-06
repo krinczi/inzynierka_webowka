@@ -7,7 +7,7 @@
           <span>{{ lastUpdateLabel }}</span>
         </div>
         <p class="eyebrow">Tożsamość urządzenia</p>
-        <h2>Bezpieczny start. Unikalna tożsamość.</h2>
+        <h2>Rejestracja urządzeń</h2>
         <p>
           STM32 samodzielnie rejestruje się w AWS przy pierwszym uruchomieniu, otrzymuje własny
           certyfikat i przechodzi do normalnej pracy bez przekazywania klucza prywatnego do
@@ -104,11 +104,11 @@
             <span>Urządzenie</span>
             <span class="provisioning-input-wrap">
               <i class="pi pi-microchip" />
-              <select v-model="tokenForm.deviceId">
+              <AppSelect v-model="tokenForm.deviceId" menu-label="Urządzenia">
                 <option v-for="device in devices" :key="device.id" :value="device.id">
                   {{ device.name }}
                 </option>
-              </select>
+              </AppSelect>
             </span>
           </label>
 
@@ -299,6 +299,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 

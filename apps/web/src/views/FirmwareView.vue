@@ -7,7 +7,7 @@
           <span>{{ lastUpdateLabel }}</span>
         </div>
         <p class="eyebrow">Łańcuch zaufania</p>
-        <h2>Podpisane wydania. Bezpieczne wdrożenia.</h2>
+        <h2>Wersje firmware</h2>
         <p>
           Repozytorium dopuszcza wyłącznie pakiety OTA3 z poprawnym SHA-256 i podpisem ECDSA-P256.
           Klucz prywatny nigdy nie trafia do aplikacji ani urządzenia.
@@ -194,12 +194,12 @@
           <span>Urządzenie docelowe</span>
           <span>
             <i class="pi pi-microchip" />
-            <select v-model="selectedDeviceId">
+            <AppSelect v-model="selectedDeviceId" menu-label="Urządzenia docelowe">
               <option value="" disabled>Wybierz urządzenie</option>
               <option v-for="device in devices" :key="device.id" :value="device.id">
                 {{ device.name }} · v{{ device.firmwareVersion }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
       </div>
@@ -288,6 +288,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 import { useAuthStore } from '../stores/auth';

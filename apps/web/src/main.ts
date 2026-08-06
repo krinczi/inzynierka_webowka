@@ -4,6 +4,7 @@ import Aura from '@primevue/themes/aura';
 import { createApp } from 'vue';
 import 'primeicons/primeicons.css';
 import './styles.css';
+import './sage-titanium.css';
 import App from './App.vue';
 import { router } from './router';
 
@@ -14,7 +15,7 @@ createApp(App)
     theme: {
       preset: Aura,
       options: {
-        darkModeSelector: false
+        darkModeSelector: '[data-theme="dark"]'
       }
     }
   })

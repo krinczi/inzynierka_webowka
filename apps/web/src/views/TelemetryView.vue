@@ -10,7 +10,7 @@
           <span>{{ timeRangeLabel }}</span>
         </div>
         <p class="eyebrow">Strumień pomiarowy</p>
-        <h2>Parametry pod kontrolą.</h2>
+        <h2>Telemetria urządzeń</h2>
         <p>
           Obserwuj kondycję urządzeń, porównuj trendy i szybko zawężaj dane do interesującego Cię
           pomiaru.
@@ -116,12 +116,12 @@
           <span>Urządzenie</span>
           <span class="telemetry-input-wrap">
             <i class="pi pi-microchip" />
-            <select v-model="filters.deviceId">
+            <AppSelect v-model="filters.deviceId" menu-label="Urządzenia">
               <option value="">Wszystkie urządzenia</option>
               <option v-for="device in devices" :key="device.id" :value="device.id">
                 {{ device.name }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -129,12 +129,12 @@
           <span>Typ pomiaru</span>
           <span class="telemetry-input-wrap">
             <i class="pi pi-chart-line" />
-            <select v-model="filters.type">
+            <AppSelect v-model="filters.type" menu-label="Typy pomiaru">
               <option value="">Wszystkie parametry</option>
               <option v-for="metric in metricOptions" :key="metric.value" :value="metric.value">
                 {{ metric.label }}
               </option>
-            </select>
+            </AppSelect>
           </span>
         </label>
 
@@ -254,6 +254,7 @@ import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsOption } from 'echarts';
 import { computed, onMounted, reactive, ref } from 'vue';
 import VChart from 'vue-echarts';
+import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 

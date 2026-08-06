@@ -9,8 +9,8 @@
           </span>
           <span>{{ onlineDevices }} z {{ devices.length }} online</span>
         </div>
-        <p class="eyebrow">Device management</p>
-        <h2 id="devices-heading">Twoje urządzenia.</h2>
+        <p class="eyebrow">Zarządzanie flotą</p>
+        <h2 id="devices-heading">Urządzenia floty</h2>
         <p>
           Monitoruj dostępność, wersje firmware i stan provisioningu wszystkich urządzeń STM32H753.
         </p>
@@ -117,22 +117,22 @@
 
           <label class="device-select-filter">
             <span class="sr-only">Status połączenia</span>
-            <select v-model="connectionFilter">
+            <AppSelect v-model="connectionFilter" menu-label="Status połączenia">
               <option value="ALL">Wszystkie połączenia</option>
               <option value="ONLINE">Online</option>
               <option value="OFFLINE">Offline</option>
-            </select>
+            </AppSelect>
           </label>
 
           <label class="device-select-filter">
             <span class="sr-only">Status provisioningu</span>
-            <select v-model="provisioningFilter">
+            <AppSelect v-model="provisioningFilter" menu-label="Status provisioningu">
               <option value="ALL">Każdy provisioning</option>
               <option value="PROVISIONED">Provisioned</option>
               <option value="NOT_STARTED">Nie rozpoczęto</option>
               <option value="TOKEN_ISSUED">Token wydany</option>
               <option value="FAILED">Nieudany</option>
-            </select>
+            </AppSelect>
           </label>
         </div>
       </header>
@@ -221,6 +221,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import AppSelect from '../components/AppSelect.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
