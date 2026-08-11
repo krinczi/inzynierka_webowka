@@ -23,6 +23,7 @@ enum DeviceLifecycleStatus {
   ACTIVE
   INACTIVE
   ERROR
+  DECOMMISSIONED
 }
 
 enum ConnectionStatus {
@@ -124,6 +125,15 @@ model Device {
   debugExpiresAt       DateTime?
   debugLogLevel        LogLevel              @default(INFO)
   provisioningStatus   ProvisioningStatus    @default(NOT_STARTED)
+  credentialState      String                @default("EMPTY")
+  credentialStateUpdatedAt DateTime?
+  activeCertificateId  String?
+  candidateCertificateId String?
+  previousCertificateId String?
+  credentialRetirementStatus String          @default("NONE")
+  credentialRetirementError String?
+  credentialRetirementUpdatedAt DateTime?
+  credentialRetiredAt  DateTime?
   currentJobId         String?
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt

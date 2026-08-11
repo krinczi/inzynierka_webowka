@@ -6,6 +6,8 @@ import { SessionUser } from '../common/types';
 import { DevicesService } from './devices.service';
 import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
+import { DecommissionDeviceDto } from './dto/decommission-device.dto';
+import { RetirePreviousCertificateDto } from './dto/retire-previous-certificate.dto';
 import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
@@ -66,5 +68,23 @@ export class DevicesController {
     @CurrentUser() user: SessionUser
   ) {
     return this.devicesService.sendCommand(id, dto, user);
+  }
+
+  @Post(':id/credentials/retire-previous')
+  retirePreviousCertificate(
+    @Param('id') id: string,
+    @Body() dto: RetirePreviousCertificateDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.devicesService.retirePreviousCertificate(id, dto, user);
+  }
+
+  @Post(':id/decommission')
+  decommission(
+    @Param('id') id: string,
+    @Body() dto: DecommissionDeviceDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.devicesService.decommission(id, dto, user);
   }
 }

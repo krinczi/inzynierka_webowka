@@ -11,6 +11,8 @@ import {
   DeviceConfiguration,
   DeviceLifecycleStatus,
   DeviceRecord,
+  CredentialRetirementStatus,
+  CredentialState,
   DiagnosticLogRecord,
   EventRecord,
   EventSeverity,
@@ -47,6 +49,20 @@ export class IotIngestService {
     this.assertAuthorized(ingestSecret);
     const parsedTopic = this.parseTopic(dto.topic);
     const payload = this.assertPayloadDevice(parsedTopic.deviceId, dto.payload);
+    await this.store.ready();
+    const existingDevice = this.store.devices.find(
+      (device) => device.deviceId === parsedTopic.deviceId
+    );
+    if (existingDevice?.status === DeviceLifecycleStatus.Decommissioned) {
+      return {
+        accepted: true,
+        ignored: true,
+        type: parsedTopic.channel,
+        deviceId: parsedTopic.deviceId,
+        status: ConnectionStatus.Offline,
+        reason: 'DEVICE_DECOMMISSIONED'
+      };
+    }
     const receivedAt =
       this.timestampToIso(payload.ts) ?? dto.receivedAt ?? new Date().toISOString();
 
@@ -128,7 +144,26 @@ export class IotIngestService {
     }
 
     this.applyInteractionStatus(device, payload.interaction, receivedAt);
-    this.applyProvisioningStatus(device, payload.provisioning);
+    const credentialLifecycleEvent = this.applyProvisioningStatus(
+      device,
+      payload.provisioning,
+      receivedAt
+    );
+
+    if (credentialLifecycleEvent) {
+      const event: EventRecord = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity: credentialLifecycleEvent.severity,
+        code: credentialLifecycleEvent.code,
+        message: credentialLifecycleEvent.message,
+        status: EventStatus.New,
+        createdAt: receivedAt
+      };
+      this.store.events.push(event);
+      await this.persistEvent(event);
+      this.trimByNewest(this.store.events, 2_000, 'createdAt');
+    }
 
     await this.persistDevice(device);
     this.publishRealtime('iot.status', {
@@ -136,6 +171,9 @@ export class IotIngestService {
       status: device.connectionStatus,
       interactionMode: device.debugMode,
       provisioningStatus: device.provisioningStatus,
+      credentialState: device.credentialState,
+      credentialStateUpdatedAt: device.credentialStateUpdatedAt,
+      credentialRetirementStatus: device.credentialRetirementStatus,
       hardwareUid: device.hardwareUid,
       receivedAt
     });
@@ -146,6 +184,9 @@ export class IotIngestService {
       status: device.connectionStatus,
       interactionMode: device.debugMode,
       provisioningStatus: device.provisioningStatus,
+      credentialState: device.credentialState,
+      credentialStateUpdatedAt: device.credentialStateUpdatedAt,
+      credentialRetirementStatus: device.credentialRetirementStatus,
       hardwareUid: device.hardwareUid
     };
   }
@@ -192,7 +233,11 @@ export class IotIngestService {
       : device.configuration.reported.diagnostics.logLevel;
   }
 
-  private applyProvisioningStatus(device: DeviceRecord, rawProvisioning: unknown) {
+  private applyProvisioningStatus(
+    device: DeviceRecord,
+    rawProvisioning: unknown,
+    receivedAt: string
+  ) {
     if (rawProvisioning === undefined) {
       return;
     }
@@ -211,6 +256,9 @@ export class IotIngestService {
         ? provisioning.hardwareUid.trim().toUpperCase()
         : '';
     const state = String(provisioning.state ?? '').toUpperCase();
+    const rawCertificateId = provisioning.certificateId;
+    const certificateId =
+      typeof rawCertificateId === 'string' ? rawCertificateId.trim().toLowerCase() : '';
     const statusByState: Record<string, ProvisioningStatus> = {
       UNPROVISIONED: ProvisioningStatus.NotStarted,
       TOKEN_ISSUED: ProvisioningStatus.TokenIssued,
@@ -218,12 +266,30 @@ export class IotIngestService {
       PROVISIONED: ProvisioningStatus.Provisioned,
       FAILED: ProvisioningStatus.Failed
     };
+    const credentialStateByName: Record<string, CredentialState> = {
+      EMPTY: CredentialState.Empty,
+      PENDING_REGISTRATION: CredentialState.PendingRegistration,
+      PROVISIONED: CredentialState.Provisioned,
+      ROTATION_REQUESTED: CredentialState.RotationRequested,
+      ROTATION_PENDING: CredentialState.RotationPending,
+      ROTATION_VALIDATING: CredentialState.RotationValidating
+    };
 
     if (!/^[0-9A-F]{24}$/.test(hardwareUid)) {
       throw new BadRequestException('Pole provisioning.hardwareUid ma nieprawidłowy format.');
     }
     if (!statusByState[state]) {
       throw new BadRequestException('Pole provisioning.state ma nieobsługiwaną wartość.');
+    }
+    const rawCredentialState = provisioning.credentialState;
+    if (
+      rawCredentialState !== undefined &&
+      !credentialStateByName[String(rawCredentialState).toUpperCase()]
+    ) {
+      throw new BadRequestException('Pole provisioning.credentialState ma nieobsługiwaną wartość.');
+    }
+    if (rawCertificateId !== undefined && certificateId && !/^[0-9a-f]{64}$/.test(certificateId)) {
+      throw new BadRequestException('Pole provisioning.certificateId ma nieprawidłowy format.');
     }
     if (device.hardwareUid && device.hardwareUid !== hardwareUid) {
       throw new BadRequestException('UID sprzętowy nie zgadza się z przypisanym urządzeniem.');
@@ -245,6 +311,108 @@ export class IotIngestService {
     if (!(reportedStatus === ProvisioningStatus.NotStarted && hasPendingBackendFlow)) {
       device.provisioningStatus = reportedStatus;
     }
+
+    const previousCredentialState = device.credentialState;
+    const rotationInProgress = [
+      CredentialState.RotationRequested,
+      CredentialState.RotationPending,
+      CredentialState.RotationValidating
+    ].includes(device.credentialState);
+    const reportedCredentialState =
+      rawCredentialState === undefined
+        ? reportedStatus === ProvisioningStatus.Provisioned && !rotationInProgress
+          ? CredentialState.Provisioned
+          : device.credentialState
+        : credentialStateByName[String(rawCredentialState).toUpperCase()];
+    if (device.credentialState !== reportedCredentialState) {
+      device.credentialState = reportedCredentialState;
+      device.credentialStateUpdatedAt = receivedAt;
+    }
+
+    return this.applyCertificateLifecycle(
+      device,
+      previousCredentialState,
+      reportedCredentialState,
+      certificateId,
+      receivedAt
+    );
+  }
+
+  private applyCertificateLifecycle(
+    device: DeviceRecord,
+    previousState: CredentialState,
+    reportedState: CredentialState,
+    certificateId: string,
+    receivedAt: string
+  ): { severity: EventSeverity; code: string; message: string } | null {
+    if (!certificateId) {
+      return null;
+    }
+
+    if (reportedState === CredentialState.RotationRequested) {
+      if (!device.activeCertificateId) {
+        device.activeCertificateId = certificateId;
+      }
+      return null;
+    }
+
+    if (
+      reportedState === CredentialState.RotationPending ||
+      reportedState === CredentialState.RotationValidating
+    ) {
+      if (certificateId !== device.activeCertificateId) {
+        device.candidateCertificateId = certificateId;
+      }
+      return null;
+    }
+
+    if (reportedState !== CredentialState.Provisioned) {
+      return null;
+    }
+
+    if (!device.activeCertificateId) {
+      device.activeCertificateId = certificateId;
+      device.candidateCertificateId = null;
+      return null;
+    }
+
+    if (certificateId === device.activeCertificateId) {
+      if (
+        device.candidateCertificateId &&
+        device.candidateCertificateId !== device.activeCertificateId &&
+        [
+          CredentialState.RotationRequested,
+          CredentialState.RotationPending,
+          CredentialState.RotationValidating
+        ].includes(previousState)
+      ) {
+        device.candidateCertificateId = null;
+        device.previousCertificateId = null;
+        device.credentialRetirementStatus = CredentialRetirementStatus.None;
+        device.credentialRetirementError = null;
+        device.credentialRetirementUpdatedAt = receivedAt;
+        device.credentialRetiredAt = null;
+        return {
+          severity: EventSeverity.Warning,
+          code: 'CREDENTIAL_ROTATION_ROLLED_BACK',
+          message: 'Urządzenie powróciło do poprzedniego certyfikatu.'
+        };
+      }
+      return null;
+    }
+
+    device.previousCertificateId = device.activeCertificateId;
+    device.activeCertificateId = certificateId;
+    device.candidateCertificateId = null;
+    device.credentialRetirementStatus = CredentialRetirementStatus.Pending;
+    device.credentialRetirementError = null;
+    device.credentialRetirementUpdatedAt = receivedAt;
+    device.credentialRetiredAt = null;
+    return {
+      severity: EventSeverity.Info,
+      code: 'CREDENTIAL_ROTATION_READY_FOR_RETIREMENT',
+      message: 'Nowy certyfikat został zatwierdzony; poprzedni oczekuje na kontrolowane wycofanie.'
+    };
   }
 
   private async ingestTelemetry(
@@ -441,6 +609,16 @@ export class IotIngestService {
             ? ProvisioningStatus.Provisioned
             : ProvisioningStatus.Failed;
       }
+      if (command.type === 'credentials.rotate' && status === CommandStatus.Acked) {
+        device.credentialState = CredentialState.RotationRequested;
+        device.credentialStateUpdatedAt = receivedAt;
+        device.candidateCertificateId = null;
+        device.previousCertificateId = null;
+        device.credentialRetirementStatus = CredentialRetirementStatus.None;
+        device.credentialRetirementError = null;
+        device.credentialRetirementUpdatedAt = receivedAt;
+        device.credentialRetiredAt = null;
+      }
     }
 
     device.lastSeenAt = receivedAt;
@@ -619,6 +797,15 @@ export class IotIngestService {
       },
       currentJobId: null,
       provisioningStatus: ProvisioningStatus.NotStarted,
+      credentialState: CredentialState.Empty,
+      credentialStateUpdatedAt: null,
+      activeCertificateId: null,
+      candidateCertificateId: null,
+      previousCertificateId: null,
+      credentialRetirementStatus: CredentialRetirementStatus.None,
+      credentialRetirementError: null,
+      credentialRetirementUpdatedAt: null,
+      credentialRetiredAt: null,
       configuration: {
         desired: defaultConfig,
         reported: defaultConfig
@@ -772,6 +959,15 @@ export class IotIngestService {
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
         provisioningStatus: device.provisioningStatus,
+        credentialState: device.credentialState,
+        credentialStateUpdatedAt: this.dateOrNull(device.credentialStateUpdatedAt),
+        activeCertificateId: device.activeCertificateId,
+        candidateCertificateId: device.candidateCertificateId,
+        previousCertificateId: device.previousCertificateId,
+        credentialRetirementStatus: device.credentialRetirementStatus,
+        credentialRetirementError: device.credentialRetirementError,
+        credentialRetirementUpdatedAt: this.dateOrNull(device.credentialRetirementUpdatedAt),
+        credentialRetiredAt: this.dateOrNull(device.credentialRetiredAt),
         currentJobId: device.currentJobId,
         createdAt: new Date(device.createdAt),
         updatedAt: new Date(device.updatedAt)
@@ -797,6 +993,15 @@ export class IotIngestService {
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
         provisioningStatus: device.provisioningStatus,
+        credentialState: device.credentialState,
+        credentialStateUpdatedAt: this.dateOrNull(device.credentialStateUpdatedAt),
+        activeCertificateId: device.activeCertificateId,
+        candidateCertificateId: device.candidateCertificateId,
+        previousCertificateId: device.previousCertificateId,
+        credentialRetirementStatus: device.credentialRetirementStatus,
+        credentialRetirementError: device.credentialRetirementError,
+        credentialRetirementUpdatedAt: this.dateOrNull(device.credentialRetirementUpdatedAt),
+        credentialRetiredAt: this.dateOrNull(device.credentialRetiredAt),
         currentJobId: device.currentJobId,
         updatedAt: new Date(device.updatedAt)
       }

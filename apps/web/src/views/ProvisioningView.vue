@@ -257,6 +257,188 @@
       </section>
     </div>
 
+    <section class="panel provisioning-rotation-panel" aria-labelledby="rotation-title">
+      <div class="provisioning-section-heading">
+        <div>
+          <p class="eyebrow">Cykl życia tożsamości</p>
+          <h2 id="rotation-title">Rotacja certyfikatu urządzenia</h2>
+          <p>
+            STM32 pobiera nową parę poświadczeń, zapisuje ją atomowo i zatwierdza dopiero po
+            stabilnym połączeniu. Poprzednia para pozostaje lokalnym punktem powrotu do końca
+            walidacji.
+          </p>
+        </div>
+        <span
+          :class="[
+            'provisioning-status-chip',
+            credentialStateTone(selectedRotationDevice?.credentialState)
+          ]"
+        >
+          {{ credentialStateLabel(selectedRotationDevice?.credentialState) }}
+        </span>
+      </div>
+
+      <div class="provisioning-rotation-grid">
+        <div class="provisioning-rotation-control">
+          <label class="field">
+            <span>Urządzenie z unikalnym certyfikatem</span>
+            <span class="provisioning-input-wrap">
+              <i class="pi pi-shield" />
+              <AppSelect v-model="rotation.deviceId" menu-label="Urządzenia provisionowane">
+                <option v-for="device in rotationDevices" :key="device.id" :value="device.id">
+                  {{ device.name }} · {{ device.deviceId }}
+                </option>
+              </AppSelect>
+            </span>
+          </label>
+
+          <div class="provisioning-rotation-identity">
+            <span><i class="pi pi-fingerprint" /></span>
+            <div>
+              <small>UID objęty potwierdzeniem</small>
+              <strong>{{ selectedRotationDevice?.hardwareUid ?? 'Brak UID' }}</strong>
+              <p>
+                Stan zmieniono:
+                {{ formatOptionalDateTime(selectedRotationDevice?.credentialStateUpdatedAt) }}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <ol class="provisioning-rotation-progress" aria-label="Etapy rotacji certyfikatu">
+          <li
+            v-for="(stage, index) in rotationStages"
+            :key="stage.key"
+            :class="rotationStageClass(stage.key, index)"
+          >
+            <span><i :class="stage.icon" /></span>
+            <div>
+              <strong>{{ stage.label }}</strong>
+              <small>{{ stage.description }}</small>
+            </div>
+          </li>
+        </ol>
+      </div>
+
+      <div v-if="rotationError" class="provisioning-feedback is-error" role="alert">
+        <i class="pi pi-times-circle" />
+        <span>{{ rotationError }}</span>
+      </div>
+      <div v-if="rotationResult" class="provisioning-feedback is-success" role="status">
+        <i class="pi pi-check-circle" />
+        <span>
+          Komenda {{ rotationResult.commandId }} została potwierdzona przez broker. Ostateczny wynik
+          pojawi się po walidacji nowego połączenia przez STM32.
+        </span>
+      </div>
+
+      <label class="provisioning-rotation-confirm">
+        <input v-model="rotation.confirmed" type="checkbox" />
+        <span>
+          Potwierdzam rotację dla wskazanego UID. Rozumiem, że urządzenie chwilowo rozłączy MQTT i
+          przejdzie przez bezpieczny bootstrap.
+        </span>
+      </label>
+
+      <footer class="provisioning-card-footer">
+        <p>
+          <i class="pi pi-lock" /> Operacja jest dostępna wyłącznie dla właściciela lub technika i
+          wymaga zgodności UID po stronie API oraz firmware.
+        </p>
+        <button
+          class="primary-button"
+          type="button"
+          :disabled="rotationPending || rotationValidation.length > 0"
+          @click="rotateCredentials"
+        >
+          <i :class="rotationPending ? 'pi pi-spin pi-spinner' : 'pi pi-sync'" />
+          {{ rotationPending ? 'Uruchamianie…' : 'Rozpocznij rotację' }}
+        </button>
+      </footer>
+
+      <section
+        v-if="selectedRotationDevice?.previousCertificateId"
+        class="provisioning-retirement"
+        aria-labelledby="retirement-title"
+      >
+        <div class="provisioning-retirement-heading">
+          <span><i class="pi pi-shield" /></span>
+          <div>
+            <p class="eyebrow">Kontrolowane zakończenie rotacji</p>
+            <h3 id="retirement-title">Wycofanie poprzedniego certyfikatu</h3>
+            <p>
+              API najpierw potwierdzi w AWS, że nowy certyfikat jest aktywny i przypięty do tego
+              urządzenia. Stary certyfikat zostanie dezaktywowany i odłączony, ale nie usunięty.
+            </p>
+          </div>
+          <span
+            :class="[
+              'provisioning-status-chip',
+              retirementStatusTone(selectedRotationDevice.credentialRetirementStatus)
+            ]"
+          >
+            {{ retirementStatusLabel(selectedRotationDevice.credentialRetirementStatus) }}
+          </span>
+        </div>
+
+        <div class="provisioning-certificate-pair">
+          <div>
+            <small>Aktywny certyfikat</small>
+            <strong>{{ certificateHint(selectedRotationDevice.activeCertificateId) }}</strong>
+            <span>pozostanie aktywny</span>
+          </div>
+          <i class="pi pi-arrow-right" />
+          <div class="is-retiring">
+            <small>Poprzedni certyfikat</small>
+            <strong>{{ certificateHint(selectedRotationDevice.previousCertificateId) }}</strong>
+            <span>zostanie wycofany</span>
+          </div>
+        </div>
+
+        <div
+          v-if="selectedRotationDevice.credentialRetirementError"
+          class="provisioning-feedback is-error"
+          role="alert"
+        >
+          <i class="pi pi-exclamation-triangle" />
+          <span>{{ selectedRotationDevice.credentialRetirementError }}</span>
+        </div>
+        <div v-if="retirementError" class="provisioning-feedback is-error" role="alert">
+          <i class="pi pi-times-circle" />
+          <span>{{ retirementError }}</span>
+        </div>
+        <div v-if="retirementResult" class="provisioning-feedback is-success" role="status">
+          <i class="pi pi-check-circle" />
+          <span>Poprzedni certyfikat został bezpiecznie dezaktywowany i odłączony w AWS IoT.</span>
+        </div>
+
+        <label v-if="canRetirePreviousCertificate" class="provisioning-rotation-confirm">
+          <input v-model="retirementConfirmed" type="checkbox" />
+          <span>
+            Potwierdzam wycofanie wyłącznie poprzedniego certyfikatu po zakończonej walidacji nowej
+            tożsamości urządzenia.
+          </span>
+        </label>
+
+        <footer class="provisioning-card-footer">
+          <p>
+            <i class="pi pi-info-circle" /> Operację można bezpiecznie ponowić po błędzie. Usunięcie
+            certyfikatu z rejestru AWS nie jest wykonywane automatycznie.
+          </p>
+          <button
+            v-if="canRetirePreviousCertificate"
+            class="secondary-button"
+            type="button"
+            :disabled="retirementPending || !retirementConfirmed"
+            @click="retirePreviousCertificate"
+          >
+            <i :class="retirementPending ? 'pi pi-spin pi-spinner' : 'pi pi-shield'" />
+            {{ retirementPending ? 'Wycofywanie…' : 'Wycofaj poprzedni certyfikat' }}
+          </button>
+        </footer>
+      </section>
+    </section>
+
     <section class="panel provisioning-history-panel" aria-labelledby="token-history-title">
       <div class="provisioning-section-heading">
         <div>
@@ -310,6 +492,15 @@ interface Device {
   serialNumber: string;
   hardwareUid: string | null;
   provisioningStatus: string;
+  credentialState: string;
+  credentialStateUpdatedAt: string | null;
+  activeCertificateId: string | null;
+  candidateCertificateId: string | null;
+  previousCertificateId: string | null;
+  credentialRetirementStatus: string;
+  credentialRetirementError: string | null;
+  credentialRetirementUpdatedAt: string | null;
+  credentialRetiredAt: string | null;
 }
 
 interface ProvisioningToken {
@@ -339,6 +530,21 @@ interface ActivationResult {
   commandStatus: string;
   sentToAws: boolean;
   topic: string;
+}
+
+interface RotationCommandResult {
+  commandId: string;
+  deviceId: string;
+  status: string;
+  sentToAws: boolean;
+  topic: string;
+}
+
+interface RetirementResult {
+  deviceId: string;
+  credentialRetirementStatus: string;
+  retiredAt: string;
+  retired: boolean;
 }
 
 const fleetSteps = [
@@ -391,21 +597,73 @@ const securityControls = [
   }
 ];
 
+const rotationStages = [
+  {
+    key: 'ROTATION_REQUESTED',
+    label: 'Żądanie',
+    description: 'Komenda i UID zweryfikowane',
+    icon: 'pi pi-send'
+  },
+  {
+    key: 'ROTATION_PENDING',
+    label: 'Nowa tożsamość',
+    description: 'Poświadczenia zapisane atomowo',
+    icon: 'pi pi-key'
+  },
+  {
+    key: 'ROTATION_VALIDATING',
+    label: 'Walidacja',
+    description: 'Stabilna sesja MQTT przez 30 s',
+    icon: 'pi pi-verified'
+  },
+  {
+    key: 'PROVISIONED',
+    label: 'Zatwierdzone',
+    description: 'Nowy certyfikat jest aktywny',
+    icon: 'pi pi-check-circle'
+  }
+];
+
 const devices = ref<Device[]>([]);
 const tokens = ref<ProvisioningToken[]>([]);
 const createdToken = ref<CreatedProvisioningToken | null>(null);
 const activationResult = ref<ActivationResult | null>(null);
+const rotationResult = ref<RotationCommandResult | null>(null);
 const requestPending = ref(false);
+const rotationPending = ref(false);
+const retirementPending = ref(false);
 const isLoading = ref(false);
 const pageError = ref('');
 const requestError = ref('');
+const rotationError = ref('');
+const retirementError = ref('');
+const retirementResult = ref<RetirementResult | null>(null);
+const retirementConfirmed = ref(false);
 const lastLoadedAt = ref<Date | null>(null);
 const tokenForm = reactive({ deviceId: '', expiresInMinutes: 60 });
 const activation = reactive({ token: '', serialNumber: '', hardwareUid: '' });
+const rotation = reactive({ deviceId: '', confirmed: false });
 
 const selectedDevice = computed(() =>
   devices.value.find((device) => device.id === tokenForm.deviceId)
 );
+const rotationDevices = computed(() =>
+  devices.value.filter(
+    (device) =>
+      device.provisioningStatus.toUpperCase() === 'PROVISIONED' && Boolean(device.hardwareUid)
+  )
+);
+const selectedRotationDevice = computed(() =>
+  rotationDevices.value.find((device) => device.id === rotation.deviceId)
+);
+const canRetirePreviousCertificate = computed(() => {
+  const device = selectedRotationDevice.value;
+  return Boolean(
+    device?.activeCertificateId &&
+    device.previousCertificateId &&
+    ['PENDING', 'FAILED'].includes(device.credentialRetirementStatus.toUpperCase())
+  );
+});
 const provisionedCount = computed(
   () =>
     devices.value.filter((device) => device.provisioningStatus.toUpperCase() === 'PROVISIONED')
@@ -458,6 +716,16 @@ const activationValidation = computed(() => {
   }
   return errors;
 });
+const rotationValidation = computed(() => {
+  const device = selectedRotationDevice.value;
+  const errors: string[] = [];
+  if (!device) errors.push('Wybierz provisionowane urządzenie z przypisanym UID.');
+  if (device && device.credentialState.toUpperCase() !== 'PROVISIONED') {
+    errors.push('Rotacja jest już w toku albo poświadczenia nie są gotowe.');
+  }
+  if (!rotation.confirmed) errors.push('Potwierdź świadome rozpoczęcie rotacji.');
+  return errors;
+});
 
 async function load(showProgress = false) {
   if (showProgress) isLoading.value = true;
@@ -471,6 +739,10 @@ async function load(showProgress = false) {
     tokens.value = loadedTokens;
     if (!devices.value.some((device) => device.id === tokenForm.deviceId)) {
       tokenForm.deviceId = devices.value[0]?.id ?? '';
+    }
+    if (!rotationDevices.value.some((device) => device.id === rotation.deviceId)) {
+      rotation.deviceId = rotationDevices.value[0]?.id ?? '';
+      rotation.confirmed = false;
     }
     lastLoadedAt.value = new Date();
   } catch (error) {
@@ -523,6 +795,58 @@ async function activate() {
   }
 }
 
+async function rotateCredentials() {
+  const device = selectedRotationDevice.value;
+  if (!device || rotationValidation.value.length) return;
+  rotationPending.value = true;
+  rotationError.value = '';
+  rotationResult.value = null;
+  try {
+    rotationResult.value = await api<RotationCommandResult>(`/devices/${device.id}/commands`, {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'credentials.rotate',
+        value: { confirm: true, hardwareUid: device.hardwareUid }
+      })
+    });
+    rotation.confirmed = false;
+    await load();
+  } catch (error) {
+    rotationError.value =
+      error instanceof Error ? error.message : 'Nie udało się rozpocząć rotacji certyfikatu.';
+  } finally {
+    rotationPending.value = false;
+  }
+}
+
+async function retirePreviousCertificate() {
+  const device = selectedRotationDevice.value;
+  if (!device || !canRetirePreviousCertificate.value || !retirementConfirmed.value) return;
+  retirementPending.value = true;
+  retirementError.value = '';
+  retirementResult.value = null;
+  try {
+    retirementResult.value = await api<RetirementResult>(
+      `/devices/${device.id}/credentials/retire-previous`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          confirm: true,
+          activeCertificateId: device.activeCertificateId,
+          previousCertificateId: device.previousCertificateId
+        })
+      }
+    );
+    retirementConfirmed.value = false;
+    await load();
+  } catch (error) {
+    retirementError.value =
+      error instanceof Error ? error.message : 'Nie udało się wycofać poprzedniego certyfikatu.';
+  } finally {
+    retirementPending.value = false;
+  }
+}
+
 function deviceName(id: string) {
   return devices.value.find((device) => device.id === id)?.name ?? id;
 }
@@ -544,6 +868,60 @@ function statusTone(status?: string) {
   if (normalized === 'FAILED') return 'is-error';
   if (normalized === 'TOKEN_ISSUED' || normalized === 'IN_PROGRESS') return 'is-warning';
   return 'is-neutral';
+}
+
+function credentialStateLabel(state?: string) {
+  const labels: Record<string, string> = {
+    EMPTY: 'Brak poświadczeń',
+    PENDING_REGISTRATION: 'Rejestracja',
+    PROVISIONED: 'Certyfikat aktywny',
+    ROTATION_REQUESTED: 'Rotacja zlecona',
+    ROTATION_PENDING: 'Nowa para zapisana',
+    ROTATION_VALIDATING: 'Walidacja połączenia'
+  };
+  return state ? (labels[state.toUpperCase()] ?? state) : 'Brak danych';
+}
+
+function credentialStateTone(state?: string) {
+  const normalized = state?.toUpperCase();
+  if (normalized === 'PROVISIONED') return 'is-success';
+  if (normalized?.startsWith('ROTATION_') || normalized === 'PENDING_REGISTRATION') {
+    return 'is-warning';
+  }
+  return 'is-neutral';
+}
+
+function retirementStatusLabel(status?: string) {
+  const labels: Record<string, string> = {
+    NONE: 'Brak operacji',
+    PENDING: 'Oczekuje na potwierdzenie',
+    IN_PROGRESS: 'Wycofywanie',
+    RETIRED: 'Wycofany',
+    FAILED: 'Wymaga ponowienia'
+  };
+  return status ? (labels[status.toUpperCase()] ?? status) : 'Brak danych';
+}
+
+function retirementStatusTone(status?: string) {
+  const normalized = status?.toUpperCase();
+  if (normalized === 'RETIRED') return 'is-success';
+  if (normalized === 'FAILED') return 'is-error';
+  if (normalized === 'PENDING' || normalized === 'IN_PROGRESS') return 'is-warning';
+  return 'is-neutral';
+}
+
+function certificateHint(certificateId?: string | null) {
+  if (!certificateId) return 'brak identyfikatora';
+  return `•••• ${certificateId.slice(-12)}`;
+}
+
+function rotationStageClass(stage: string, index: number) {
+  const state = selectedRotationDevice.value?.credentialState?.toUpperCase();
+  const currentIndex = rotationStages.findIndex((entry) => entry.key === state);
+  return {
+    'is-current': currentIndex === index,
+    'is-complete': currentIndex > index || state === 'PROVISIONED'
+  };
 }
 
 function tokenState(token: ProvisioningToken) {
@@ -569,12 +947,22 @@ function formatDateTime(value: string) {
   }).format(new Date(value));
 }
 
+function formatOptionalDateTime(value?: string | null) {
+  return value ? formatDateTime(value) : 'brak danych';
+}
+
 watch(selectedDevice, (device) => {
   if (!device) return;
   activation.serialNumber = device.serialNumber;
   activation.hardwareUid = device.hardwareUid ?? '';
   activationResult.value = null;
   requestError.value = '';
+});
+
+watch(selectedRotationDevice, () => {
+  retirementConfirmed.value = false;
+  retirementError.value = '';
+  retirementResult.value = null;
 });
 
 onMounted(() => load(true));

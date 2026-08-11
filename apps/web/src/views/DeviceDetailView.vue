@@ -256,11 +256,99 @@
         </tbody>
       </table>
     </section>
+
+    <section class="panel device-decommission-panel">
+      <div class="panel-header">
+        <div>
+          <p class="eyebrow">Cykl życia urządzenia</p>
+          <h2>Wycofanie z eksploatacji</h2>
+          <p class="muted">
+            Dezaktywuje bieżący certyfikat i odłącza go od polityk oraz Thing. Dane historyczne i
+            sam obiekt Thing pozostają dostępne do audytu.
+          </p>
+        </div>
+        <StatusBadge :label="device.status === 'DECOMMISSIONED' ? 'DECOMMISSIONED' : 'AVAILABLE'" />
+      </div>
+
+      <div v-if="device.status === 'DECOMMISSIONED'" class="device-decommissioned-state">
+        <i class="pi pi-lock" />
+        <div>
+          <strong>Urządzenie zostało wycofane</strong>
+          <p>
+            API nie przyjmuje dla niego komend ani opóźnionych statusów MQTT. Ponowna aktywacja
+            wymaga osobnej, kontrolowanej procedury serwisowej.
+          </p>
+        </div>
+      </div>
+
+      <template v-else>
+        <div class="device-decommission-identity">
+          <div>
+            <small>Device ID</small>
+            <strong>{{ device.deviceId }}</strong>
+          </div>
+          <div>
+            <small>Hardware UID</small>
+            <strong>{{ device.hardwareUid ?? 'brak' }}</strong>
+          </div>
+          <div>
+            <small>Aktywny certyfikat</small>
+            <strong>{{ certificateHint(device.activeCertificateId) }}</strong>
+          </div>
+        </div>
+
+        <div class="form-grid device-decommission-form">
+          <label>
+            Powód wycofania
+            <textarea
+              v-model.trim="decommissionReason"
+              rows="3"
+              maxlength="240"
+              placeholder="Np. planowa wymiana urządzenia na linii produkcyjnej"
+            />
+          </label>
+          <label>
+            Wpisz Device ID, aby potwierdzić
+            <input
+              v-model.trim="decommissionDeviceId"
+              autocomplete="off"
+              :placeholder="device.deviceId"
+            />
+          </label>
+        </div>
+
+        <label class="device-decommission-confirm">
+          <input v-model="decommissionConfirmed" type="checkbox" />
+          <span>
+            Rozumiem, że po tej operacji urządzenie utraci dostęp do AWS IoT i nie będzie można
+            przywrócić go zwykłą zmianą statusu.
+          </span>
+        </label>
+
+        <p v-if="decommissionError" class="error-box">{{ decommissionError }}</p>
+        <p v-if="decommissionResult" class="metric-chip">{{ decommissionResult }}</p>
+
+        <div class="device-decommission-actions">
+          <p class="muted">
+            Wymagane: zgodny Device ID, UID, aktywny certyfikat oraz uprawnienie właściciela.
+          </p>
+          <button
+            class="danger-button"
+            type="button"
+            :disabled="!canDecommission || decommissionPending"
+            @click="decommissionDevice"
+          >
+            <i :class="decommissionPending ? 'pi pi-spin pi-spinner' : 'pi pi-ban'" />
+            {{ decommissionPending ? 'Wycofywanie…' : 'Wycofaj urządzenie' }}
+          </button>
+        </div>
+      </template>
+    </section>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import StatusBadge from '../components/StatusBadge.vue';
 import { api } from '../services/api';
@@ -272,6 +360,22 @@ const commandSending = ref(false);
 const commandResult = ref('');
 const commandError = ref('');
 const interactionDurationSeconds = ref(300);
+const decommissionReason = ref('');
+const decommissionDeviceId = ref('');
+const decommissionConfirmed = ref(false);
+const decommissionPending = ref(false);
+const decommissionError = ref('');
+const decommissionResult = ref('');
+const canDecommission = computed(() => {
+  const current = device.value;
+  return Boolean(
+    current?.hardwareUid &&
+    current.activeCertificateId &&
+    decommissionReason.value.trim().length >= 5 &&
+    decommissionDeviceId.value === current.deviceId &&
+    decommissionConfirmed.value
+  );
+});
 
 async function loadDevice() {
   device.value = await api<Record<string, any>>(`/devices/${route.params.id}`);
@@ -330,4 +434,148 @@ async function sendDeviceCommand(type: string, value: unknown) {
     commandSending.value = false;
   }
 }
+
+async function decommissionDevice() {
+  const current = device.value;
+  if (!current || !canDecommission.value) return;
+  decommissionPending.value = true;
+  decommissionError.value = '';
+  decommissionResult.value = '';
+  try {
+    const result = await api<Record<string, any>>(`/devices/${route.params.id}/decommission`, {
+      method: 'POST',
+      body: JSON.stringify({
+        confirm: true,
+        deviceId: current.deviceId,
+        hardwareUid: current.hardwareUid,
+        activeCertificateId: current.activeCertificateId,
+        reason: decommissionReason.value.trim()
+      })
+    });
+    decommissionResult.value = `Urządzenie ${result.deviceId} zostało wycofane.`;
+    decommissionConfirmed.value = false;
+    decommissionDeviceId.value = '';
+    await loadDevice();
+  } catch (error) {
+    decommissionError.value =
+      error instanceof Error ? error.message : 'Nie udało się wycofać urządzenia.';
+  } finally {
+    decommissionPending.value = false;
+  }
+}
+
+function certificateHint(certificateId?: string | null) {
+  return certificateId ? `•••• ${certificateId.slice(-12)}` : 'brak';
+}
 </script>
+
+<style scoped>
+.device-decommission-panel {
+  display: grid;
+  gap: 18px;
+  border-color: color-mix(in srgb, var(--red) 24%, var(--border));
+}
+
+.device-decommission-identity {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.device-decommission-identity > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.device-decommission-identity small {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.device-decommission-identity strong {
+  overflow: hidden;
+  color: var(--text-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+}
+
+.device-decommission-form {
+  grid-template-columns: 1fr 1fr;
+}
+
+.device-decommission-form label:first-child {
+  grid-column: 1 / -1;
+}
+
+.device-decommission-confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  color: var(--text-soft);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+.device-decommission-confirm input {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  accent-color: var(--red);
+}
+
+.device-decommission-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.device-decommission-actions p {
+  margin: 0;
+}
+
+.device-decommissioned-state {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, var(--red) 24%, var(--border));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--red) 7%, var(--panel-soft));
+}
+
+.device-decommissioned-state > i {
+  margin-top: 2px;
+  color: var(--red);
+}
+
+.device-decommissioned-state p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .device-decommission-identity,
+  .device-decommission-form {
+    grid-template-columns: 1fr;
+  }
+
+  .device-decommission-form label:first-child {
+    grid-column: auto;
+  }
+
+  .device-decommission-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+</style>

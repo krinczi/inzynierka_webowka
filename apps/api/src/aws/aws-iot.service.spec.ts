@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -93,6 +93,219 @@ describe('AwsIotService MQTT timeouts', () => {
       topic: '$aws/things/device-01/shadow/name/config/update'
     });
     expect(client.end).not.toHaveBeenCalled();
+  });
+});
+
+describe('AwsIotService certificate retirement', () => {
+  const activeId = 'c'.repeat(64);
+  const retiringId = 'a'.repeat(64);
+  const activeArn = `arn:aws:iot:eu-north-1:123456789012:cert/${activeId}`;
+  const retiringArn = `arn:aws:iot:eu-north-1:123456789012:cert/${retiringId}`;
+
+  it('deactivates and detaches only the previous certificate', async () => {
+    const send = vi.fn(async (command: unknown) => {
+      const name = command?.constructor.name;
+      const input = (command as { input?: Record<string, unknown> }).input ?? {};
+      if (name === 'DescribeCertificateCommand') {
+        return input.certificateId === activeId
+          ? { certificateDescription: { certificateArn: activeArn, status: 'ACTIVE' } }
+          : { certificateDescription: { certificateArn: retiringArn, status: 'ACTIVE' } };
+      }
+      if (name === 'ListThingPrincipalsCommand') {
+        return { principals: [activeArn, retiringArn] };
+      }
+      if (name === 'ListPrincipalPoliciesCommand') {
+        return { policies: [{ policyName: 'device-policy' }] };
+      }
+      return {};
+    });
+    const service = new AwsIotService();
+    Object.assign(service, { iot: { send } });
+
+    const result = await service.retireDeviceCertificate({
+      thingName: 'stm32-device-01',
+      activeCertificateId: activeId,
+      retiringCertificateId: retiringId
+    });
+
+    expect(result).toEqual({
+      retired: true,
+      status: 'INACTIVE',
+      detachedPolicies: 1,
+      detachedFromThing: true
+    });
+    const calls = send.mock.calls.map(([command]) => ({
+      name: command?.constructor.name,
+      input: (command as { input?: Record<string, unknown> }).input
+    }));
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        {
+          name: 'UpdateCertificateCommand',
+          input: { certificateId: retiringId, newStatus: 'INACTIVE' }
+        },
+        {
+          name: 'DetachPolicyCommand',
+          input: { policyName: 'device-policy', target: retiringArn }
+        },
+        {
+          name: 'DetachThingPrincipalCommand',
+          input: { thingName: 'stm32-device-01', principal: retiringArn }
+        }
+      ])
+    );
+    expect(calls).not.toContainEqual(
+      expect.objectContaining({
+        name: 'UpdateCertificateCommand',
+        input: expect.objectContaining({ certificateId: activeId })
+      })
+    );
+  });
+
+  it('stops before mutation when AWS does not confirm the active certificate', async () => {
+    const send = vi.fn(async (command: unknown) => {
+      const name = command?.constructor.name;
+      const input = (command as { input?: Record<string, unknown> }).input ?? {};
+      if (name === 'DescribeCertificateCommand') {
+        return input.certificateId === activeId
+          ? { certificateDescription: { certificateArn: activeArn, status: 'ACTIVE' } }
+          : { certificateDescription: { certificateArn: retiringArn, status: 'ACTIVE' } };
+      }
+      if (name === 'ListThingPrincipalsCommand') {
+        return { principals: [retiringArn] };
+      }
+      return {};
+    });
+    const service = new AwsIotService();
+    Object.assign(service, { iot: { send } });
+
+    await expect(
+      service.retireDeviceCertificate({
+        thingName: 'stm32-device-01',
+        activeCertificateId: activeId,
+        retiringCertificateId: retiringId
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(
+      send.mock.calls.some(([command]) => command?.constructor.name === 'UpdateCertificateCommand')
+    ).toBe(false);
+  });
+
+  it('deactivates the current certificate during explicit device decommissioning', async () => {
+    const send = vi.fn(async (command: unknown) => {
+      const name = command?.constructor.name;
+      if (name === 'DescribeCertificateCommand') {
+        return { certificateDescription: { certificateArn: activeArn, status: 'ACTIVE' } };
+      }
+      if (name === 'ListThingPrincipalsCommand') {
+        return { principals: [activeArn] };
+      }
+      if (name === 'ListPrincipalPoliciesCommand') {
+        return { policies: [{ policyName: 'device-policy' }] };
+      }
+      return {};
+    });
+    const service = new AwsIotService();
+    Object.assign(service, { iot: { send } });
+
+    const result = await service.deactivateDeviceCertificate({
+      thingName: 'stm32-device-01',
+      certificateId: activeId
+    });
+
+    expect(result).toEqual({
+      deactivated: true,
+      certificateStatus: 'INACTIVE',
+      detachedPolicies: 1,
+      detachedFromThing: true
+    });
+    const calls = send.mock.calls.map(([command]) => ({
+      name: command?.constructor.name,
+      input: (command as { input?: Record<string, unknown> }).input
+    }));
+    expect(calls).toEqual(
+      expect.arrayContaining([
+        {
+          name: 'UpdateCertificateCommand',
+          input: { certificateId: activeId, newStatus: 'INACTIVE' }
+        },
+        {
+          name: 'DetachThingPrincipalCommand',
+          input: { thingName: 'stm32-device-01', principal: activeArn }
+        }
+      ])
+    );
+  });
+});
+
+describe('AwsIotService provisioning allowlist', () => {
+  it('disables the exact hardware UID before certificate deactivation', async () => {
+    const send = vi.fn().mockResolvedValue({});
+    const service = new AwsIotService();
+    Object.assign(service, {
+      allowedDevicesTable: 'AllowedDevices',
+      dynamodb: { send }
+    });
+
+    const result = await service.disableProvisioningIdentity({
+      hardwareUid: '00112233445566778899AABB',
+      thingName: 'stm32-device-01'
+    });
+
+    expect(result).toEqual({
+      disabled: true,
+      decommissionedAt: expect.any(String)
+    });
+    const command = send.mock.calls[0]?.[0] as { constructor: { name: string }; input: unknown };
+    expect(command.constructor.name).toBe('UpdateItemCommand');
+    expect(command.input).toMatchObject({
+      TableName: 'AllowedDevices',
+      Key: { hardwareUid: { S: '00112233445566778899AABB' } },
+      ConditionExpression: 'attribute_exists(hardwareUid) AND thingName = :thingName',
+      UpdateExpression: 'SET #enabled = :disabled, decommissionedAt = :decommissionedAt',
+      ExpressionAttributeNames: { '#enabled': 'enabled' },
+      ExpressionAttributeValues: {
+        ':disabled': { BOOL: false },
+        ':thingName': { S: 'stm32-device-01' },
+        ':decommissionedAt': { S: expect.any(String) }
+      }
+    });
+  });
+
+  it('refuses decommissioning when the provisioning allowlist is not configured', async () => {
+    const send = vi.fn();
+    const service = new AwsIotService();
+    Object.assign(service, {
+      allowedDevicesTable: '',
+      dynamodb: { send }
+    });
+
+    await expect(
+      service.disableProvisioningIdentity({
+        hardwareUid: '00112233445566778899AABB',
+        thingName: 'stm32-device-01'
+      })
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('rejects an allowlist record assigned to another Thing', async () => {
+    const error = new Error('condition failed');
+    error.name = 'ConditionalCheckFailedException';
+    const send = vi.fn().mockRejectedValue(error);
+    const service = new AwsIotService();
+    Object.assign(service, {
+      allowedDevicesTable: 'AllowedDevices',
+      dynamodb: { send }
+    });
+
+    await expect(
+      service.disableProvisioningIdentity({
+        hardwareUid: '00112233445566778899AABB',
+        thingName: 'stm32-device-01'
+      })
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 });
 

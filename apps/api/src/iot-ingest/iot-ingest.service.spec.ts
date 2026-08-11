@@ -6,6 +6,9 @@ import {
   CommandStatus,
   ConfigurationSyncStatus,
   ConnectionStatus,
+  CredentialRetirementStatus,
+  CredentialState,
+  DeviceLifecycleStatus,
   EventSeverity,
   EventStatus,
   LogLevel,
@@ -63,6 +66,7 @@ describe('IotIngestService', () => {
         },
         provisioning: {
           state: 'UNPROVISIONED',
+          credentialState: 'EMPTY',
           hardwareUid: '00112233445566778899AABB'
         }
       }
@@ -83,6 +87,7 @@ describe('IotIngestService', () => {
       awsIotConnected: true,
       hardwareUid: '00112233445566778899AABB',
       provisioningStatus: ProvisioningStatus.NotStarted,
+      credentialState: CredentialState.Empty,
       debugMode: {
         enabled: true,
         expiresAt: expect.any(String),
@@ -99,9 +104,183 @@ describe('IotIngestService', () => {
           logLevel: LogLevel.Debug
         }),
         provisioningStatus: ProvisioningStatus.NotStarted,
+        credentialState: CredentialState.Empty,
         hardwareUid: '00112233445566778899AABB'
       })
     );
+  });
+
+  it('tracks the persistent credential rotation state reported by the device', async () => {
+    const prisma = createPrismaMock();
+    const { service, store, realtime } = createService(prisma);
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.hardwareUid = '00112233445566778899AABB';
+    device.activeCertificateId = 'a'.repeat(64);
+    const candidateCertificateId = 'c'.repeat(64);
+
+    const result = await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/status`,
+      payload: {
+        state: 'online',
+        provisioning: {
+          state: 'PROVISIONED',
+          credentialState: 'ROTATION_VALIDATING',
+          certificateId: candidateCertificateId,
+          hardwareUid: device.hardwareUid
+        }
+      },
+      receivedAt: '2026-07-15T10:00:05.000Z'
+    });
+
+    expect(result).toMatchObject({
+      credentialState: CredentialState.RotationValidating,
+      credentialStateUpdatedAt: '2026-07-15T10:00:05.000Z'
+    });
+    expect(device).toMatchObject({
+      credentialState: CredentialState.RotationValidating,
+      credentialStateUpdatedAt: '2026-07-15T10:00:05.000Z',
+      candidateCertificateId
+    });
+    expect(prisma.device.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          credentialState: CredentialState.RotationValidating,
+          credentialStateUpdatedAt: new Date('2026-07-15T10:00:05.000Z')
+        })
+      })
+    );
+    expect(realtime.publish).toHaveBeenCalledWith(
+      'iot.status',
+      expect.objectContaining({ credentialState: CredentialState.RotationValidating })
+    );
+
+    await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/status`,
+      payload: {
+        state: 'online',
+        provisioning: {
+          state: 'PROVISIONED',
+          credentialState: 'PROVISIONED',
+          certificateId: candidateCertificateId,
+          hardwareUid: device.hardwareUid
+        }
+      },
+      receivedAt: '2026-07-15T10:00:40.000Z'
+    });
+
+    expect(device).toMatchObject({
+      credentialState: CredentialState.Provisioned,
+      activeCertificateId: candidateCertificateId,
+      candidateCertificateId: null,
+      previousCertificateId: 'a'.repeat(64),
+      credentialRetirementStatus: CredentialRetirementStatus.Pending,
+      credentialRetirementUpdatedAt: '2026-07-15T10:00:40.000Z'
+    });
+    expect(store.events).toContainEqual(
+      expect.objectContaining({ code: 'CREDENTIAL_ROTATION_READY_FOR_RETIREMENT' })
+    );
+  });
+
+  it('records a safe rollback when the STM32 resumes the previous certificate', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const activeCertificateId = 'a'.repeat(64);
+    device.hardwareUid = '00112233445566778899AABB';
+    device.activeCertificateId = activeCertificateId;
+    device.candidateCertificateId = 'c'.repeat(64);
+    device.credentialState = CredentialState.RotationValidating;
+
+    await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/status`,
+      payload: {
+        state: 'online',
+        provisioning: {
+          state: 'PROVISIONED',
+          credentialState: 'PROVISIONED',
+          certificateId: activeCertificateId,
+          hardwareUid: device.hardwareUid
+        }
+      },
+      receivedAt: '2026-07-15T10:00:40.000Z'
+    });
+
+    expect(device).toMatchObject({
+      activeCertificateId,
+      candidateCertificateId: null,
+      previousCertificateId: null,
+      credentialRetirementStatus: CredentialRetirementStatus.None
+    });
+    expect(store.events).toContainEqual(
+      expect.objectContaining({ code: 'CREDENTIAL_ROTATION_ROLLED_BACK' })
+    );
+  });
+
+  it('rejects an invalid certificate id reported in provisioning status', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.ingest({
+        topic: `${topicPrefix}/stm32-invalid-certificate/status`,
+        payload: {
+          state: 'online',
+          provisioning: {
+            state: 'PROVISIONED',
+            credentialState: 'PROVISIONED',
+            certificateId: 'not-an-aws-certificate-id',
+            hardwareUid: '00112233445566778899AABB'
+          }
+        }
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('does not finish an active rotation from a legacy status without credentialState', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.hardwareUid = '00112233445566778899AABB';
+    device.credentialState = CredentialState.RotationRequested;
+
+    await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/status`,
+      payload: {
+        state: 'online',
+        provisioning: {
+          state: 'PROVISIONED',
+          hardwareUid: device.hardwareUid
+        }
+      }
+    });
+
+    expect(device.credentialState).toBe(CredentialState.RotationRequested);
+  });
+
+  it('does not reactivate a decommissioned device from a delayed status message', async () => {
+    const { service, store, realtime } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.status = DeviceLifecycleStatus.Decommissioned;
+    device.connectionStatus = ConnectionStatus.Offline;
+    device.awsIotConnected = false;
+
+    const result = await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/status`,
+      payload: { state: 'online' }
+    });
+
+    expect(result).toMatchObject({
+      accepted: true,
+      ignored: true,
+      reason: 'DEVICE_DECOMMISSIONED'
+    });
+    expect(device).toMatchObject({
+      status: DeviceLifecycleStatus.Decommissioned,
+      connectionStatus: ConnectionStatus.Offline,
+      awsIotConnected: false
+    });
+    expect(realtime.publish).not.toHaveBeenCalled();
   });
 
   it('repairs the legacy synthetic AWS Thing name during ingest', async () => {
@@ -459,6 +638,41 @@ describe('IotIngestService', () => {
       'iot.command.result',
       expect.objectContaining({ commandId: 'cmd-test-result-1', status: CommandStatus.Acked })
     );
+  });
+
+  it('marks credential rotation as requested after the STM32 acknowledges the command', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const user = store.users[0];
+    store.commands.push({
+      id: 'command-rotation-1',
+      commandId: 'cmd-rotation-result-1',
+      deviceId: device.id,
+      type: 'credentials.rotate',
+      value: { confirm: true, hardwareUid: '00112233445566778899AABB' },
+      topic: `${topicPrefix}/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: user.id,
+      requestedAt: '2026-07-15T10:00:00.000Z'
+    });
+
+    await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/cmd/result`,
+      payload: {
+        deviceId: device.deviceId,
+        commandId: 'cmd-rotation-result-1',
+        status: 'ACKED',
+        message: 'Credential rotation started'
+      },
+      receivedAt: '2026-07-15T10:00:01.000Z'
+    });
+
+    expect(device).toMatchObject({
+      credentialState: CredentialState.RotationRequested,
+      credentialStateUpdatedAt: '2026-07-15T10:00:01.000Z'
+    });
   });
 
   it('marks provisioning as complete after an acknowledged device command', async () => {

@@ -15,6 +15,8 @@ import {
   CommandStatus,
   ConfigurationSyncStatus,
   ConnectionStatus,
+  CredentialRetirementStatus,
+  CredentialState,
   DeviceAccessRole,
   DeviceLifecycleStatus,
   DeviceRecord,
@@ -27,6 +29,8 @@ import {
 } from '../common/types';
 import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
+import { DecommissionDeviceDto } from './dto/decommission-device.dto';
+import { RetirePreviousCertificateDto } from './dto/retire-previous-certificate.dto';
 import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
@@ -123,6 +127,15 @@ export class DevicesService {
       },
       currentJobId: null,
       provisioningStatus: ProvisioningStatus.NotStarted,
+      credentialState: CredentialState.Empty,
+      credentialStateUpdatedAt: null,
+      activeCertificateId: null,
+      candidateCertificateId: null,
+      previousCertificateId: null,
+      credentialRetirementStatus: CredentialRetirementStatus.None,
+      credentialRetirementError: null,
+      credentialRetirementUpdatedAt: null,
+      credentialRetiredAt: null,
       configuration: {
         desired: {
           telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] },
@@ -174,6 +187,23 @@ export class DevicesService {
       DeviceAccessRole.Technician,
       DeviceAccessRole.Operator
     ]);
+    if (
+      device.status === DeviceLifecycleStatus.Decommissioned &&
+      dto.status !== undefined &&
+      dto.status !== DeviceLifecycleStatus.Decommissioned
+    ) {
+      throw new ConflictException(
+        'Wycofanego urządzenia nie można ponownie aktywować zwykłą edycją statusu.'
+      );
+    }
+    if (
+      dto.status === DeviceLifecycleStatus.Decommissioned &&
+      device.status !== DeviceLifecycleStatus.Decommissioned
+    ) {
+      throw new ConflictException(
+        'Status DECOMMISSIONED można nadać wyłącznie przez kontrolowaną procedurę wycofania.'
+      );
+    }
     Object.assign(device, dto, { updatedAt: new Date().toISOString() });
     await this.persistDevice(device);
     return this.enrichDevice(device);
@@ -197,7 +227,9 @@ export class DevicesService {
 
   async sendCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
     const privilegedCommand =
-      dto.type.startsWith('interaction.') || dto.type.startsWith('provisioning.');
+      dto.type.startsWith('interaction.') ||
+      dto.type.startsWith('provisioning.') ||
+      dto.type.startsWith('credentials.');
     const device = await this.getAuthorizedDevice(
       id,
       user,
@@ -206,8 +238,11 @@ export class DevicesService {
         : [DeviceAccessRole.Owner, DeviceAccessRole.Technician, DeviceAccessRole.Operator]
     );
     const now = new Date();
+    if (device.status === DeviceLifecycleStatus.Decommissioned) {
+      throw new ConflictException('Nie można wysyłać komend do wycofanego urządzenia.');
+    }
     const commandId = dto.commandId ?? `cmd-${randomUUID()}`;
-    const commandValue = this.normalizeCommandValue(dto);
+    const commandValue = this.normalizeCommandValue(dto, device);
     const payload = {
       commandId,
       type: dto.type,
@@ -248,6 +283,195 @@ export class DevicesService {
       status: commandRecord.status,
       ...publishResult
     };
+  }
+
+  async retirePreviousCertificate(
+    id: string,
+    dto: RetirePreviousCertificateDto,
+    user: SessionUser
+  ) {
+    const device = await this.getAuthorizedDevice(id, user, [DeviceAccessRole.Owner]);
+    const activeCertificateId = device.activeCertificateId;
+    const retiringCertificateId = device.previousCertificateId;
+    if (
+      device.credentialState !== CredentialState.Provisioned ||
+      !activeCertificateId ||
+      !retiringCertificateId ||
+      activeCertificateId === retiringCertificateId
+    ) {
+      throw new BadRequestException(
+        'Urządzenie nie ma bezpiecznie zatwierdzonej pary certyfikatów do wycofania.'
+      );
+    }
+    if (
+      dto.activeCertificateId.toLowerCase() !== activeCertificateId.toLowerCase() ||
+      dto.previousCertificateId.toLowerCase() !== retiringCertificateId.toLowerCase()
+    ) {
+      throw new ConflictException(
+        'Stan certyfikatów zmienił się od wyświetlenia potwierdzenia. Odśwież dane urządzenia.'
+      );
+    }
+    if (
+      ![CredentialRetirementStatus.Pending, CredentialRetirementStatus.Failed].includes(
+        device.credentialRetirementStatus
+      )
+    ) {
+      throw new ConflictException('Poprzedni certyfikat nie oczekuje na wycofanie.');
+    }
+
+    const startedAt = new Date().toISOString();
+    device.credentialRetirementStatus = CredentialRetirementStatus.InProgress;
+    device.credentialRetirementError = null;
+    device.credentialRetirementUpdatedAt = startedAt;
+    device.updatedAt = startedAt;
+    await this.persistDevice(device);
+
+    try {
+      const result = await this.awsIotService.retireDeviceCertificate({
+        thingName: device.awsThingName ?? device.deviceId,
+        activeCertificateId,
+        retiringCertificateId
+      });
+      const completedAt = new Date().toISOString();
+      device.credentialRetirementStatus = CredentialRetirementStatus.Retired;
+      device.credentialRetirementError = null;
+      device.credentialRetirementUpdatedAt = completedAt;
+      device.credentialRetiredAt = completedAt;
+      device.updatedAt = completedAt;
+      const event = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity: EventSeverity.Info,
+        code: 'CREDENTIAL_CERTIFICATE_RETIRED',
+        message: 'Poprzedni certyfikat został dezaktywowany i odłączony w AWS IoT.',
+        status: EventStatus.Resolved,
+        createdAt: completedAt
+      };
+      this.store.events.push(event);
+      await this.persistDevice(device);
+      await this.persistEvent(event);
+      return {
+        deviceId: device.deviceId,
+        credentialRetirementStatus: device.credentialRetirementStatus,
+        retiredAt: device.credentialRetiredAt,
+        ...result
+      };
+    } catch (error) {
+      const failedAt = new Date().toISOString();
+      const message = error instanceof Error ? error.message : 'Nieznany błąd wycofania.';
+      device.credentialRetirementStatus = CredentialRetirementStatus.Failed;
+      device.credentialRetirementError = message.slice(0, 240);
+      device.credentialRetirementUpdatedAt = failedAt;
+      device.updatedAt = failedAt;
+      const event = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity: EventSeverity.Warning,
+        code: 'CREDENTIAL_CERTIFICATE_RETIREMENT_FAILED',
+        message: 'Wycofanie poprzedniego certyfikatu nie zostało zakończone.',
+        status: EventStatus.New,
+        createdAt: failedAt
+      };
+      this.store.events.push(event);
+      await this.persistDevice(device);
+      await this.persistEvent(event);
+      throw error;
+    }
+  }
+
+  async decommission(id: string, dto: DecommissionDeviceDto, user: SessionUser) {
+    const device = await this.getAuthorizedDevice(id, user, [DeviceAccessRole.Owner]);
+    if (device.status === DeviceLifecycleStatus.Decommissioned) {
+      throw new ConflictException('Urządzenie zostało już wycofane z eksploatacji.');
+    }
+    if (
+      !device.hardwareUid ||
+      !device.activeCertificateId ||
+      device.provisioningStatus !== ProvisioningStatus.Provisioned ||
+      device.credentialState !== CredentialState.Provisioned
+    ) {
+      throw new BadRequestException(
+        'Do bezpiecznego wycofania wymagane jest provisionowane urządzenie z aktywnym certyfikatem.'
+      );
+    }
+    if (
+      dto.deviceId !== device.deviceId ||
+      dto.hardwareUid.toUpperCase() !== device.hardwareUid.toUpperCase() ||
+      dto.activeCertificateId.toLowerCase() !== device.activeCertificateId.toLowerCase()
+    ) {
+      throw new ConflictException(
+        'Tożsamość urządzenia zmieniła się od wyświetlenia potwierdzenia. Odśwież dane.'
+      );
+    }
+    if (dto.reason.trim().length < 5) {
+      throw new BadRequestException('Powód wycofania musi zawierać co najmniej 5 znaków.');
+    }
+    if (
+      device.credentialState !== CredentialState.Provisioned ||
+      [
+        CredentialRetirementStatus.Pending,
+        CredentialRetirementStatus.InProgress,
+        CredentialRetirementStatus.Failed
+      ].includes(device.credentialRetirementStatus)
+    ) {
+      throw new ConflictException(
+        'Przed wycofaniem urządzenia zakończ aktywną rotację i wycofanie poprzedniego certyfikatu.'
+      );
+    }
+
+    try {
+      const thingName = device.awsThingName ?? device.deviceId;
+      const allowlistResult = await this.awsIotService.disableProvisioningIdentity({
+        hardwareUid: device.hardwareUid,
+        thingName
+      });
+      const result = await this.awsIotService.deactivateDeviceCertificate({
+        thingName,
+        certificateId: device.activeCertificateId
+      });
+      const completedAt = new Date().toISOString();
+      device.status = DeviceLifecycleStatus.Decommissioned;
+      device.connectionStatus = ConnectionStatus.Offline;
+      device.awsIotConnected = false;
+      device.debugMode.enabled = false;
+      device.debugMode.expiresAt = null;
+      device.currentJobId = null;
+      device.updatedAt = completedAt;
+      const event = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity: EventSeverity.Info,
+        code: 'DEVICE_DECOMMISSIONED',
+        message: `Urządzenie wycofano z eksploatacji. Powód: ${dto.reason.trim()}`,
+        status: EventStatus.Resolved,
+        createdAt: completedAt
+      };
+      this.store.events.push(event);
+      await this.persistDevice(device);
+      await this.persistEvent(event);
+      return {
+        deviceId: device.deviceId,
+        status: device.status,
+        decommissionedAt: completedAt,
+        allowlistDisabled: allowlistResult.disabled,
+        ...result
+      };
+    } catch (error) {
+      const failedAt = new Date().toISOString();
+      const event = {
+        id: randomUUID(),
+        deviceId: device.id,
+        severity: EventSeverity.Warning,
+        code: 'DEVICE_DECOMMISSION_FAILED',
+        message:
+          'Wycofanie urządzenia nie zostało zakończone; stan można bezpiecznie sprawdzić i ponowić.',
+        status: EventStatus.New,
+        createdAt: failedAt
+      };
+      this.store.events.push(event);
+      await this.persistEvent(event);
+      throw error;
+    }
   }
 
   async assign(id: string, dto: AssignDeviceDto, user: SessionUser) {
@@ -338,7 +562,7 @@ export class DevicesService {
     };
   }
 
-  private normalizeCommandValue(dto: SendDeviceCommandDto): unknown {
+  private normalizeCommandValue(dto: SendDeviceCommandDto, device: DeviceRecord): unknown {
     if (dto.type === 'interaction.start') {
       if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
         throw new BadRequestException(
@@ -385,6 +609,49 @@ export class DevicesService {
       };
     }
 
+    if (dto.type === 'credentials.rotate') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException(
+          'Komenda credentials.rotate wymaga obiektu value z potwierdzeniem i hardwareUid.'
+        );
+      }
+
+      const value = dto.value as Record<string, unknown>;
+      const hardwareUid =
+        typeof value.hardwareUid === 'string' ? value.hardwareUid.trim().toUpperCase() : '';
+      if (value.confirm !== true || !/^[0-9A-F]{24}$/.test(hardwareUid)) {
+        throw new BadRequestException(
+          'Rotacja certyfikatu wymaga confirm=true i poprawnego 24-znakowego hardwareUid.'
+        );
+      }
+      if (!device.hardwareUid || device.hardwareUid.toUpperCase() !== hardwareUid) {
+        throw new BadRequestException(
+          'hardwareUid komendy rotacji nie zgadza się z tożsamością urządzenia.'
+        );
+      }
+      if (
+        device.provisioningStatus !== ProvisioningStatus.Provisioned ||
+        device.credentialState !== CredentialState.Provisioned
+      ) {
+        throw new BadRequestException(
+          'Rotację można rozpocząć tylko dla w pełni provisionowanego urządzenia.'
+        );
+      }
+      if (
+        [
+          CredentialRetirementStatus.Pending,
+          CredentialRetirementStatus.InProgress,
+          CredentialRetirementStatus.Failed
+        ].includes(device.credentialRetirementStatus)
+      ) {
+        throw new BadRequestException(
+          'Najpierw zakończ wycofanie certyfikatu pozostałego po poprzedniej rotacji.'
+        );
+      }
+
+      return { confirm: true, hardwareUid };
+    }
+
     return dto.value ?? true;
   }
 
@@ -419,6 +686,15 @@ export class DevicesService {
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
         provisioningStatus: device.provisioningStatus,
+        credentialState: device.credentialState,
+        credentialStateUpdatedAt: this.dateOrNull(device.credentialStateUpdatedAt),
+        activeCertificateId: device.activeCertificateId,
+        candidateCertificateId: device.candidateCertificateId,
+        previousCertificateId: device.previousCertificateId,
+        credentialRetirementStatus: device.credentialRetirementStatus,
+        credentialRetirementError: device.credentialRetirementError,
+        credentialRetirementUpdatedAt: this.dateOrNull(device.credentialRetirementUpdatedAt),
+        credentialRetiredAt: this.dateOrNull(device.credentialRetiredAt),
         currentJobId: device.currentJobId,
         createdAt: new Date(device.createdAt),
         updatedAt: new Date(device.updatedAt)
@@ -446,6 +722,15 @@ export class DevicesService {
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
         provisioningStatus: device.provisioningStatus,
+        credentialState: device.credentialState,
+        credentialStateUpdatedAt: this.dateOrNull(device.credentialStateUpdatedAt),
+        activeCertificateId: device.activeCertificateId,
+        candidateCertificateId: device.candidateCertificateId,
+        previousCertificateId: device.previousCertificateId,
+        credentialRetirementStatus: device.credentialRetirementStatus,
+        credentialRetirementError: device.credentialRetirementError,
+        credentialRetirementUpdatedAt: this.dateOrNull(device.credentialRetirementUpdatedAt),
+        credentialRetiredAt: this.dateOrNull(device.credentialRetiredAt),
         currentJobId: device.currentJobId,
         updatedAt: new Date(device.updatedAt)
       }

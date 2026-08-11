@@ -1,18 +1,19 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from './stores/auth';
-import ConfigurationView from './views/ConfigurationView.vue';
-import DashboardView from './views/DashboardView.vue';
-import DeviceDetailView from './views/DeviceDetailView.vue';
-import DevicesView from './views/DevicesView.vue';
-import DiagnosticsView from './views/DiagnosticsView.vue';
-import EventsView from './views/EventsView.vue';
-import FirmwareView from './views/FirmwareView.vue';
-import JobsView from './views/JobsView.vue';
-import LoginView from './views/LoginView.vue';
-import ProvisioningView from './views/ProvisioningView.vue';
-import RegisterView from './views/RegisterView.vue';
-import TelemetryView from './views/TelemetryView.vue';
 import './sage-pages.css';
+
+const LoginView = () => import('./views/LoginView.vue');
+const RegisterView = () => import('./views/RegisterView.vue');
+const DashboardView = () => import('./views/DashboardView.vue');
+const DevicesView = () => import('./views/DevicesView.vue');
+const DeviceDetailView = () => import('./views/DeviceDetailView.vue');
+const TelemetryView = () => import('./views/TelemetryView.vue');
+const EventsView = () => import('./views/EventsView.vue');
+const DiagnosticsView = () => import('./views/DiagnosticsView.vue');
+const ConfigurationView = () => import('./views/ConfigurationView.vue');
+const ProvisioningView = () => import('./views/ProvisioningView.vue');
+const JobsView = () => import('./views/JobsView.vue');
+const FirmwareView = () => import('./views/FirmwareView.vue');
 
 export const router = createRouter({
   history: createWebHistory(),

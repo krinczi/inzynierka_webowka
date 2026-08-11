@@ -8,6 +8,8 @@ import {
   ConnectionStatus,
   CommandRecord,
   CommandStatus,
+  CredentialRetirementStatus,
+  CredentialState,
   DeviceAccessRole,
   DeviceAssignmentRecord,
   DeviceConfiguration,
@@ -53,7 +55,16 @@ export class MockDataStore {
 
   async ready() {
     if (!this.readyPromise) {
-      this.readyPromise = this.initialize();
+      this.readyPromise = this.initialize().catch((error: unknown) => {
+        /*
+         * A transient database/schema failure must not poison the store for
+         * the lifetime of the API process.  Allow the next request to retry
+         * the complete initialization after the dependency recovers.
+         */
+        this.readyPromise = undefined;
+        this.syncedFromPrisma = false;
+        throw error;
+      });
     }
     await this.readyPromise;
   }
@@ -124,6 +135,15 @@ export class MockDataStore {
         },
         currentJobId: jobId,
         provisioningStatus: ProvisioningStatus.Provisioned,
+        credentialState: CredentialState.Provisioned,
+        credentialStateUpdatedAt: iso(10080),
+        activeCertificateId: 'a'.repeat(64),
+        candidateCertificateId: null,
+        previousCertificateId: null,
+        credentialRetirementStatus: CredentialRetirementStatus.None,
+        credentialRetirementError: null,
+        credentialRetirementUpdatedAt: null,
+        credentialRetiredAt: null,
         configuration: {
           desired: defaultConfig,
           reported: defaultConfig
@@ -158,6 +178,15 @@ export class MockDataStore {
         },
         currentJobId: null,
         provisioningStatus: ProvisioningStatus.Provisioned,
+        credentialState: CredentialState.Provisioned,
+        credentialStateUpdatedAt: iso(20160),
+        activeCertificateId: 'b'.repeat(64),
+        candidateCertificateId: null,
+        previousCertificateId: null,
+        credentialRetirementStatus: CredentialRetirementStatus.None,
+        credentialRetirementError: null,
+        credentialRetirementUpdatedAt: null,
+        credentialRetiredAt: null,
         configuration: {
           desired: {
             ...defaultConfig,
@@ -415,6 +444,21 @@ export class MockDataStore {
         },
         currentJobId: device.currentJobId,
         provisioningStatus: device.provisioningStatus as ProvisioningStatus,
+        credentialState:
+          (device.credentialState as CredentialState | undefined) ??
+          (device.provisioningStatus === ProvisioningStatus.Provisioned
+            ? CredentialState.Provisioned
+            : CredentialState.Empty),
+        credentialStateUpdatedAt: this.isoOrNull(device.credentialStateUpdatedAt),
+        activeCertificateId: device.activeCertificateId ?? null,
+        candidateCertificateId: device.candidateCertificateId ?? null,
+        previousCertificateId: device.previousCertificateId ?? null,
+        credentialRetirementStatus:
+          (device.credentialRetirementStatus as CredentialRetirementStatus | undefined) ??
+          CredentialRetirementStatus.None,
+        credentialRetirementError: device.credentialRetirementError ?? null,
+        credentialRetirementUpdatedAt: this.isoOrNull(device.credentialRetirementUpdatedAt),
+        credentialRetiredAt: this.isoOrNull(device.credentialRetiredAt),
         configuration: {
           desired: this.configurationFromValue(device.configurationDesired),
           reported: this.configurationFromValue(device.configurationReported)

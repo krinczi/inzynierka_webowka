@@ -69,6 +69,12 @@ aws dynamodb put-item \
 
 UID nie jest sekretem, ale allowlista blokuje rejestrację nieznanych płytek.
 
+Backend aplikacji używa tej samej tabeli podczas trwałego wycofania urządzenia.
+Ustaw output stosu jako `AWS_IOT_ALLOWED_DEVICES_TABLE` i nadaj tożsamości IAM
+backendu wyłącznie `dynamodb:UpdateItem` dla ARN tej tabeli. Wycofanie najpierw
+ustawia `enabled=false`, a dopiero potem dezaktywuje certyfikat urządzenia. Dzięki
+temu skasowanie pamięci urządzenia nie umożliwia ponownego Fleet Provisioning.
+
 ## 3. Pierwszy boot i oczekiwane logi
 
 Po flashowaniu nowego firmware'u powinny kolejno wystąpić:

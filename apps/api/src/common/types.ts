@@ -13,7 +13,8 @@ export enum DeviceAccessRole {
 export enum DeviceLifecycleStatus {
   Active = 'ACTIVE',
   Inactive = 'INACTIVE',
-  Error = 'ERROR'
+  Error = 'ERROR',
+  Decommissioned = 'DECOMMISSIONED'
 }
 
 export enum ConnectionStatus {
@@ -26,6 +27,23 @@ export enum ProvisioningStatus {
   TokenIssued = 'TOKEN_ISSUED',
   InProgress = 'IN_PROGRESS',
   Provisioned = 'PROVISIONED',
+  Failed = 'FAILED'
+}
+
+export enum CredentialState {
+  Empty = 'EMPTY',
+  PendingRegistration = 'PENDING_REGISTRATION',
+  Provisioned = 'PROVISIONED',
+  RotationRequested = 'ROTATION_REQUESTED',
+  RotationPending = 'ROTATION_PENDING',
+  RotationValidating = 'ROTATION_VALIDATING'
+}
+
+export enum CredentialRetirementStatus {
+  None = 'NONE',
+  Pending = 'PENDING',
+  InProgress = 'IN_PROGRESS',
+  Retired = 'RETIRED',
   Failed = 'FAILED'
 }
 
@@ -149,6 +167,15 @@ export interface DeviceRecord {
   };
   currentJobId: string | null;
   provisioningStatus: ProvisioningStatus;
+  credentialState: CredentialState;
+  credentialStateUpdatedAt: string | null;
+  activeCertificateId: string | null;
+  candidateCertificateId: string | null;
+  previousCertificateId: string | null;
+  credentialRetirementStatus: CredentialRetirementStatus;
+  credentialRetirementError: string | null;
+  credentialRetirementUpdatedAt: string | null;
+  credentialRetiredAt: string | null;
   configuration: {
     desired: DeviceConfiguration;
     reported: DeviceConfiguration;

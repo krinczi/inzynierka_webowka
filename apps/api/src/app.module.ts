@@ -11,6 +11,7 @@ import { FirmwareModule } from './firmware/firmware.module';
 import { IotIngestModule } from './iot-ingest/iot-ingest.module';
 import { JobsModule } from './jobs/jobs.module';
 import { MessagingModule } from './messaging/messaging.module';
+import { OperationsModule } from './operations/operations.module';
 import { ProvisioningModule } from './provisioning/provisioning.module';
 import { TelemetryModule } from './telemetry/telemetry.module';
 import { UsersModule } from './users/users.module';
@@ -31,7 +32,8 @@ import { UsersModule } from './users/users.module';
     FirmwareModule,
     AwsModule,
     IotIngestModule,
-    MessagingModule
+    MessagingModule,
+    OperationsModule
   ]
 })
 export class AppModule {}

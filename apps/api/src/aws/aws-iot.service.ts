@@ -1,10 +1,17 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import {
   CreateJobCommand,
+  DescribeCertificateCommand,
   DescribeJobExecutionCommand,
   DescribeThingCommand,
-  IoTClient
+  DetachPolicyCommand,
+  DetachThingPrincipalCommand,
+  IoTClient,
+  ListPrincipalPoliciesCommand,
+  ListThingPrincipalsCommand,
+  UpdateCertificateCommand
 } from '@aws-sdk/client-iot';
+import { DynamoDBClient, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
 import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { SQSClient } from '@aws-sdk/client-sqs';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -22,8 +29,10 @@ export class AwsIotService {
     process.env.AWS_IOT_API_CLIENT_ID ?? `${process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager'}-api`;
   readonly firmwareBucket = process.env.AWS_S3_FIRMWARE_BUCKET ?? '';
   readonly telemetryQueueUrl = process.env.AWS_SQS_TELEMETRY_QUEUE_URL ?? '';
+  readonly allowedDevicesTable = process.env.AWS_IOT_ALLOWED_DEVICES_TABLE ?? '';
 
   readonly iot = new IoTClient({ region: this.region });
+  readonly dynamodb = new DynamoDBClient({ region: this.region });
   readonly s3 = new S3Client({ region: this.region });
   readonly sqs = new SQSClient({ region: this.region });
   private mqttClient: MqttClient | null = null;
@@ -46,7 +55,8 @@ export class AwsIotService {
       mqttCertConfigured: Boolean(process.env.AWS_IOT_CERT_PATH && process.env.AWS_IOT_KEY_PATH),
       firmwareBucketConfigured: Boolean(this.firmwareBucket),
       firmwareDistributionConfigured: this.isFirmwareDistributionConfigured(),
-      telemetryQueueConfigured: Boolean(this.telemetryQueueUrl)
+      telemetryQueueConfigured: Boolean(this.telemetryQueueUrl),
+      provisioningAllowlistConfigured: Boolean(this.allowedDevicesTable)
     };
   }
 
@@ -180,6 +190,232 @@ export class AwsIotService {
       console.error('AWS IoT job status refresh failed', { awsJobId, thingName, reason });
       throw new ServiceUnavailableException('Nie udało się pobrać bieżącego statusu AWS IoT Job.');
     }
+  }
+
+  async retireDeviceCertificate(input: {
+    thingName: string;
+    activeCertificateId: string;
+    retiringCertificateId: string;
+  }) {
+    if (input.activeCertificateId === input.retiringCertificateId) {
+      throw new ConflictException('Aktywny certyfikat nie może zostać wycofany.');
+    }
+
+    try {
+      const [activeDescription, retiringDescription, attachedPrincipals] = await Promise.all([
+        this.iot.send(new DescribeCertificateCommand({ certificateId: input.activeCertificateId })),
+        this.iot.send(
+          new DescribeCertificateCommand({ certificateId: input.retiringCertificateId })
+        ),
+        this.listAllThingPrincipals(input.thingName)
+      ]);
+      const activeCertificate = activeDescription.certificateDescription;
+      const retiringCertificate = retiringDescription.certificateDescription;
+      const activeArn = activeCertificate?.certificateArn;
+      const retiringArn = retiringCertificate?.certificateArn;
+
+      if (
+        !activeArn ||
+        activeCertificate?.status !== 'ACTIVE' ||
+        !attachedPrincipals.includes(activeArn)
+      ) {
+        throw new ConflictException(
+          'AWS nie potwierdził aktywnego certyfikatu urządzenia; wycofanie zostało przerwane.'
+        );
+      }
+      if (!retiringArn) {
+        throw new ConflictException('AWS nie zwrócił ARN wycofywanego certyfikatu.');
+      }
+
+      if (!['INACTIVE', 'REVOKED'].includes(retiringCertificate?.status ?? '')) {
+        await this.iot.send(
+          new UpdateCertificateCommand({
+            certificateId: input.retiringCertificateId,
+            newStatus: 'INACTIVE'
+          })
+        );
+      }
+
+      const attachedPolicies = await this.listAllPrincipalPolicies(retiringArn);
+      for (const policy of attachedPolicies) {
+        if (policy.policyName) {
+          await this.iot.send(
+            new DetachPolicyCommand({ policyName: policy.policyName, target: retiringArn })
+          );
+        }
+      }
+
+      if (attachedPrincipals.includes(retiringArn)) {
+        await this.iot.send(
+          new DetachThingPrincipalCommand({
+            thingName: input.thingName,
+            principal: retiringArn
+          })
+        );
+      }
+
+      return {
+        retired: true,
+        status: 'INACTIVE' as const,
+        detachedPolicies: attachedPolicies.filter((entry) => entry.policyName).length,
+        detachedFromThing: attachedPrincipals.includes(retiringArn)
+      };
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT certificate retirement failed', {
+        thingName: input.thingName,
+        reason
+      });
+      throw new ServiceUnavailableException(
+        'AWS IoT nie zakończył wycofania poprzedniego certyfikatu. Operację można bezpiecznie ponowić.'
+      );
+    }
+  }
+
+  async deactivateDeviceCertificate(input: { thingName: string; certificateId: string }) {
+    try {
+      const [description, attachedPrincipals] = await Promise.all([
+        this.iot.send(new DescribeCertificateCommand({ certificateId: input.certificateId })),
+        this.listAllThingPrincipals(input.thingName)
+      ]);
+      const certificate = description.certificateDescription;
+      const certificateArn = certificate?.certificateArn;
+      if (!certificateArn) {
+        throw new ConflictException('AWS nie zwrócił ARN certyfikatu urządzenia.');
+      }
+
+      const alreadyDisabled = ['INACTIVE', 'REVOKED'].includes(certificate.status ?? '');
+      if (!alreadyDisabled && !attachedPrincipals.includes(certificateArn)) {
+        throw new ConflictException(
+          'Aktywny certyfikat nie jest przypięty do wskazanego Thing; operację przerwano.'
+        );
+      }
+
+      if (!alreadyDisabled) {
+        await this.iot.send(
+          new UpdateCertificateCommand({
+            certificateId: input.certificateId,
+            newStatus: 'INACTIVE'
+          })
+        );
+      }
+
+      const attachedPolicies = await this.listAllPrincipalPolicies(certificateArn);
+      for (const policy of attachedPolicies) {
+        if (policy.policyName) {
+          await this.iot.send(
+            new DetachPolicyCommand({ policyName: policy.policyName, target: certificateArn })
+          );
+        }
+      }
+
+      if (attachedPrincipals.includes(certificateArn)) {
+        await this.iot.send(
+          new DetachThingPrincipalCommand({
+            thingName: input.thingName,
+            principal: certificateArn
+          })
+        );
+      }
+
+      return {
+        deactivated: true,
+        certificateStatus:
+          certificate.status === 'REVOKED' ? ('REVOKED' as const) : ('INACTIVE' as const),
+        detachedPolicies: attachedPolicies.filter((entry) => entry.policyName).length,
+        detachedFromThing: attachedPrincipals.includes(certificateArn)
+      };
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        throw error;
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT device certificate deactivation failed', {
+        thingName: input.thingName,
+        reason
+      });
+      throw new ServiceUnavailableException(
+        'AWS IoT nie zakończył dezaktywacji certyfikatu urządzenia. Operację można bezpiecznie ponowić.'
+      );
+    }
+  }
+
+  async disableProvisioningIdentity(input: { hardwareUid: string; thingName: string }) {
+    if (!this.allowedDevicesTable) {
+      throw new ServiceUnavailableException(
+        'AWS_IOT_ALLOWED_DEVICES_TABLE nie jest skonfigurowany. Bezpieczne wycofanie urządzenia zostało przerwane.'
+      );
+    }
+
+    const decommissionedAt = new Date().toISOString();
+    try {
+      await this.dynamodb.send(
+        new UpdateItemCommand({
+          TableName: this.allowedDevicesTable,
+          Key: {
+            hardwareUid: { S: input.hardwareUid }
+          },
+          ConditionExpression: 'attribute_exists(hardwareUid) AND thingName = :thingName',
+          UpdateExpression: 'SET #enabled = :disabled, decommissionedAt = :decommissionedAt',
+          ExpressionAttributeNames: {
+            '#enabled': 'enabled'
+          },
+          ExpressionAttributeValues: {
+            ':disabled': { BOOL: false },
+            ':thingName': { S: input.thingName },
+            ':decommissionedAt': { S: decommissionedAt }
+          }
+        })
+      );
+
+      return {
+        disabled: true,
+        decommissionedAt
+      };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ConditionalCheckFailedException') {
+        throw new ConflictException(
+          'UID nie istnieje w allowliście albo jest przypisany do innego Thing. Wycofanie zostało przerwane.'
+        );
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT provisioning identity disable failed', {
+        thingName: input.thingName,
+        reason
+      });
+      throw new ServiceUnavailableException(
+        'Nie udało się wyłączyć UID w allowliście provisioningowej. Operację można bezpiecznie ponowić.'
+      );
+    }
+  }
+
+  private async listAllThingPrincipals(thingName: string) {
+    const principals: string[] = [];
+    let nextToken: string | undefined;
+    do {
+      const page = await this.iot.send(
+        new ListThingPrincipalsCommand({ thingName, nextToken, maxResults: 100 })
+      );
+      principals.push(...(page.principals ?? []));
+      nextToken = page.nextToken;
+    } while (nextToken);
+    return principals;
+  }
+
+  private async listAllPrincipalPolicies(principal: string) {
+    const policies: Array<{ policyName?: string }> = [];
+    let marker: string | undefined;
+    do {
+      const page = await this.iot.send(
+        new ListPrincipalPoliciesCommand({ principal, marker, pageSize: 100 })
+      );
+      policies.push(...(page.policies ?? []));
+      marker = page.nextMarker;
+    } while (marker);
+    return policies;
   }
 
   async updateDeviceShadow(deviceId: string, desiredState: unknown) {

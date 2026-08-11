@@ -167,6 +167,7 @@
 .provisioning-flow-panel,
 .provisioning-service-panel,
 .provisioning-activation-panel,
+.provisioning-rotation-panel,
 .provisioning-history-panel {
   padding: clamp(20px, 2.5vw, 30px);
   box-shadow: var(--shadow-sm);
@@ -664,6 +665,230 @@
   flex: 0 0 auto;
 }
 
+.provisioning-rotation-panel {
+  display: grid;
+  gap: 20px;
+}
+
+.provisioning-rotation-grid {
+  display: grid;
+  grid-template-columns: minmax(250px, 0.72fr) minmax(0, 1.28fr);
+  gap: 18px;
+  align-items: stretch;
+}
+
+.provisioning-rotation-control {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.provisioning-rotation-identity {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-soft);
+}
+
+.provisioning-rotation-identity > span {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--panel-tint);
+  color: var(--teal);
+  place-items: center;
+}
+
+.provisioning-rotation-identity > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.provisioning-rotation-identity small,
+.provisioning-rotation-identity p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.provisioning-rotation-identity strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+}
+
+.provisioning-rotation-progress {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.provisioning-rotation-progress li {
+  display: grid;
+  gap: 11px;
+  align-content: start;
+  min-height: 132px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel-soft);
+  color: var(--text-muted);
+}
+
+.provisioning-rotation-progress li > span {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  place-items: center;
+}
+
+.provisioning-rotation-progress li > div {
+  display: grid;
+  gap: 4px;
+}
+
+.provisioning-rotation-progress strong {
+  color: var(--text-soft);
+  font-size: 0.74rem;
+}
+
+.provisioning-rotation-progress small {
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.provisioning-rotation-progress li.is-current {
+  border-color: color-mix(in srgb, var(--teal) 48%, var(--border));
+  background: color-mix(in srgb, var(--panel-tint) 66%, var(--panel));
+  color: var(--teal);
+}
+
+.provisioning-rotation-progress li.is-current > span,
+.provisioning-rotation-progress li.is-complete > span {
+  border-color: color-mix(in srgb, var(--teal) 38%, var(--border));
+  background: var(--panel-tint);
+  color: var(--teal);
+}
+
+.provisioning-rotation-progress li.is-complete strong {
+  color: var(--text);
+}
+
+.provisioning-rotation-confirm {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--panel-soft);
+  color: var(--text-soft);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.provisioning-rotation-confirm input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--teal);
+}
+
+.provisioning-retirement {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-soft);
+}
+
+.provisioning-retirement-heading {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+}
+
+.provisioning-retirement-heading > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--panel-tint);
+  color: var(--teal);
+}
+
+.provisioning-retirement-heading h3,
+.provisioning-retirement-heading p {
+  margin: 0;
+}
+
+.provisioning-retirement-heading h3 {
+  font-size: 1rem;
+}
+
+.provisioning-retirement-heading p:last-child {
+  max-width: 760px;
+  margin-top: 5px;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.provisioning-certificate-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+
+.provisioning-certificate-pair > div {
+  display: grid;
+  gap: 4px;
+  padding: 13px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+.provisioning-certificate-pair > div.is-retiring {
+  border-color: color-mix(in srgb, var(--amber) 34%, var(--border));
+}
+
+.provisioning-certificate-pair small,
+.provisioning-certificate-pair span {
+  color: var(--text-muted);
+  font-size: 0.66rem;
+}
+
+.provisioning-certificate-pair strong {
+  color: var(--text-soft);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.76rem;
+}
+
+.provisioning-certificate-pair > i {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
 .provisioning-history-panel .provisioning-section-heading {
   margin-bottom: 18px;
 }
@@ -768,6 +993,10 @@
   .provisioning-service-grid {
     grid-template-columns: 1fr;
   }
+
+  .provisioning-rotation-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 840px) {
@@ -864,6 +1093,28 @@
   .provisioning-form-grid,
   .provisioning-activation-fields {
     grid-template-columns: 1fr;
+  }
+
+  .provisioning-rotation-progress {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .provisioning-retirement-heading {
+    grid-template-columns: 42px minmax(0, 1fr);
+  }
+
+  .provisioning-retirement-heading > .provisioning-status-chip {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .provisioning-certificate-pair {
+    grid-template-columns: 1fr;
+  }
+
+  .provisioning-certificate-pair > i {
+    justify-self: center;
+    transform: rotate(90deg);
   }
 
   .provisioning-flow article {
