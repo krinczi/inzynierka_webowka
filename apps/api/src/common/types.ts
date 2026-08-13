@@ -133,6 +133,13 @@ export interface DeviceConfiguration {
   };
   network: {
     mqttKeepAliveSeconds: number;
+    addressingMode: 'DHCP' | 'STATIC';
+    dhcpFallbackEnabled: boolean;
+    ipv4Address: string;
+    subnetMask: string;
+    gateway: string;
+    dnsPrimary: string;
+    dnsSecondary: string;
   };
   firmware: {
     allowRollback: boolean;
@@ -145,6 +152,41 @@ export interface DeviceConfigurationSync {
   reportedVersion: number;
   message: string | null;
   reportedAt: string | null;
+}
+
+export type SensorBus =
+  'INTERNAL' | 'ADC' | 'I2C' | 'SPI' | 'UART' | 'CAN' | 'ONEWIRE' | 'DIGITAL' | 'VIRTUAL';
+
+export type SensorCapabilityState =
+  'UNKNOWN' | 'AVAILABLE' | 'UNAVAILABLE' | 'ERROR' | 'UNSUPPORTED';
+
+export interface DeviceMetricCapability {
+  slot: number;
+  id: string;
+  label: string;
+  unit: string;
+  driver: string;
+  bus: SensorBus;
+  state: SensorCapabilityState;
+  minimumMilli: number;
+  maximumMilli: number;
+}
+
+export interface UnsupportedSensorDevice {
+  bus: SensorBus;
+  address: number;
+  identifier: string;
+  reason: string;
+}
+
+export interface DeviceCapabilities {
+  schemaVersion: number;
+  registryVersion: number;
+  maxSlots: number;
+  registeredMask: number;
+  metrics: DeviceMetricCapability[];
+  unsupportedDevices: UnsupportedSensorDevice[];
+  updatedAt: string;
 }
 
 export interface DeviceRecord {
@@ -160,6 +202,7 @@ export interface DeviceRecord {
   awsThingName: string | null;
   awsIotConnected: boolean;
   hardwareUid: string | null;
+  capabilities: DeviceCapabilities | null;
   debugMode: {
     enabled: boolean;
     expiresAt: string | null;

@@ -39,7 +39,16 @@ describe('ConfigurationService', () => {
         logLevel: device.configuration.desired.diagnostics.logLevel,
         maxMessageBytes: 256
       },
-      network: { mqttKeepAliveSeconds: 90 },
+      network: {
+        mqttKeepAliveSeconds: 90,
+        addressingMode: 'DHCP' as const,
+        dhcpFallbackEnabled: true,
+        ipv4Address: '0.0.0.0',
+        subnetMask: '0.0.0.0',
+        gateway: '0.0.0.0',
+        dnsPrimary: '0.0.0.0',
+        dnsSecondary: '0.0.0.0'
+      },
       firmware: { allowRollback: true }
     };
 
@@ -51,7 +60,7 @@ describe('ConfigurationService', () => {
 
     expect(awsIotService.updateDeviceShadow).toHaveBeenCalledWith(device.deviceId, {
       deviceId: device.deviceId,
-      schemaVersion: 1,
+      schemaVersion: 3,
       configVersion: previousVersion + 1,
       configuration: desired
     });
@@ -80,6 +89,44 @@ describe('ConfigurationService', () => {
         {
           ...device.configuration.desired,
           telemetry: { frequencySeconds: 30, enabledMetrics: [] }
+        },
+        { sub: user.id, email: user.email, systemRole: user.systemRole }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();
+  });
+
+  it('rejects a metric that is absent from the device capability registry', async () => {
+    const device = store.devices[0];
+    const user = store.users[0];
+    device.capabilities = {
+      schemaVersion: 1,
+      registryVersion: 1,
+      maxSlots: 32,
+      registeredMask: 1,
+      metrics: [
+        {
+          slot: 0,
+          id: 'temperature',
+          label: 'MCU temperature',
+          unit: 'degC',
+          driver: 'stm32h753.internal',
+          bus: 'INTERNAL',
+          state: 'AVAILABLE',
+          minimumMilli: -40000,
+          maximumMilli: 150000
+        }
+      ],
+      unsupportedDevices: [],
+      updatedAt: new Date().toISOString()
+    };
+
+    await expect(
+      service.update(
+        device.id,
+        {
+          ...device.configuration.desired,
+          telemetry: { frequencySeconds: 30, enabledMetrics: ['pressure'] }
         },
         { sub: user.id, email: user.email, systemRole: user.systemRole }
       )
@@ -117,5 +164,32 @@ describe('ConfigurationService', () => {
         requestVersion: 4
       }
     });
+  });
+
+  it('rejects an unsafe static network before publishing Device Shadow', async () => {
+    const device = store.devices[0];
+    const user = store.users[0];
+
+    await expect(
+      service.update(
+        device.id,
+        {
+          ...device.configuration.desired,
+          network: {
+            mqttKeepAliveSeconds: 60,
+            addressingMode: 'STATIC',
+            dhcpFallbackEnabled: true,
+            ipv4Address: '192.168.18.222',
+            subnetMask: '255.255.255.0',
+            gateway: '192.168.19.1',
+            dnsPrimary: '1.1.1.1',
+            dnsSecondary: '8.8.8.8'
+          }
+        },
+        { sub: user.id, email: user.email, systemRole: user.systemRole }
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();
   });
 });

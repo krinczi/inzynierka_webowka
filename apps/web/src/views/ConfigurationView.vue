@@ -237,6 +237,15 @@
           </header>
 
           <label class="field">
+            <span>Tryb adresacji</span>
+            <AppSelect v-model="form.network.addressingMode" menu-label="Tryb adresacji sieci">
+              <option value="DHCP">DHCP — automatyczny</option>
+              <option value="STATIC">Statyczny IPv4</option>
+            </AppSelect>
+            <small>Zmiana jest zapisywana w Flash i powoduje kontrolowany reconnect.</small>
+          </label>
+
+          <label class="field">
             <span>Interwał keep alive</span>
             <span class="configuration-input-wrap">
               <i class="pi pi-clock" />
@@ -250,6 +259,40 @@
             </span>
             <small>Dozwolony zakres: 15–900 sekund.</small>
           </label>
+
+          <label class="configuration-switch-row">
+            <span>
+              <strong>Awaryjny powrót do DHCP</strong>
+              <small>
+                Po trzech nieudanych połączeniach z AWS urządzenie odzyska łączność przez DHCP.
+              </small>
+            </span>
+            <input v-model="form.network.dhcpFallbackEnabled" type="checkbox" />
+            <span class="configuration-switch" aria-hidden="true"><span /></span>
+          </label>
+
+          <div v-if="form.network.addressingMode === 'STATIC'" class="form-grid">
+            <label class="field">
+              <span>Adres IPv4</span>
+              <input v-model.trim="form.network.ipv4Address" inputmode="decimal" />
+            </label>
+            <label class="field">
+              <span>Maska podsieci</span>
+              <input v-model.trim="form.network.subnetMask" inputmode="decimal" />
+            </label>
+            <label class="field">
+              <span>Brama domyślna</span>
+              <input v-model.trim="form.network.gateway" inputmode="decimal" />
+            </label>
+            <label class="field">
+              <span>DNS podstawowy</span>
+              <input v-model.trim="form.network.dnsPrimary" inputmode="decimal" />
+            </label>
+            <label class="field">
+              <span>DNS zapasowy</span>
+              <input v-model.trim="form.network.dnsSecondary" inputmode="decimal" />
+            </label>
+          </div>
         </article>
 
         <article class="configuration-form-card config-firmware-card">
@@ -416,6 +459,15 @@ type SyncStatus = 'PENDING' | 'APPLIED' | 'REJECTED';
 interface Device {
   id: string;
   name: string;
+  capabilities?: {
+    metrics: Array<{
+      id: string;
+      label: string;
+      unit: string;
+      bus: string;
+      state: string;
+    }>;
+  } | null;
 }
 
 interface DeviceConfiguration {
@@ -429,6 +481,13 @@ interface DeviceConfiguration {
   };
   network: {
     mqttKeepAliveSeconds: number;
+    addressingMode: 'DHCP' | 'STATIC';
+    dhcpFallbackEnabled: boolean;
+    ipv4Address: string;
+    subnetMask: string;
+    gateway: string;
+    dnsPrimary: string;
+    dnsSecondary: string;
   };
   firmware: {
     allowRollback: boolean;
@@ -470,7 +529,7 @@ interface ComparisonRow {
   matched: boolean;
 }
 
-const telemetryMetrics = [
+const baseTelemetryMetrics = [
   { value: 'temperature', label: 'Temperatura', icon: 'pi pi-sun' },
   { value: 'humidity', label: 'Wilgotność', icon: 'pi pi-cloud' },
   { value: 'voltage', label: 'Napięcie', icon: 'pi pi-bolt' },
@@ -491,7 +550,16 @@ const pageError = ref('');
 const form = reactive<DeviceConfiguration>({
   telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] },
   diagnostics: { logLevel: 'INFO', maxMessageBytes: 512 },
-  network: { mqttKeepAliveSeconds: 60 },
+  network: {
+    mqttKeepAliveSeconds: 60,
+    addressingMode: 'DHCP',
+    dhcpFallbackEnabled: true,
+    ipv4Address: '0.0.0.0',
+    subnetMask: '0.0.0.0',
+    gateway: '0.0.0.0',
+    dnsPrimary: '0.0.0.0',
+    dnsSecondary: '0.0.0.0'
+  },
   firmware: { allowRollback: false }
 });
 
@@ -499,6 +567,24 @@ const selectedDeviceName = computed(
   () =>
     devices.value.find((device) => device.id === selectedDeviceId.value)?.name ?? 'Brak urządzenia'
 );
+
+const telemetryMetrics = computed(() => {
+  const selected = devices.value.find((device) => device.id === selectedDeviceId.value);
+  const capabilities = selected?.capabilities?.metrics;
+  if (!capabilities?.length) return baseTelemetryMetrics;
+
+  const baseById = new Map(baseTelemetryMetrics.map((metric) => [metric.value, metric]));
+  return capabilities.map((capability) => {
+    const base = baseById.get(capability.id);
+    return {
+      value: capability.id,
+      label: capability.label || base?.label || capability.id,
+      icon:
+        base?.icon ??
+        (capability.bus === 'I2C' || capability.bus === 'SPI' ? 'pi pi-box' : 'pi pi-gauge')
+    };
+  });
+});
 
 const syncInfo = computed(() => {
   switch (configuration.value?.sync.status) {
@@ -515,6 +601,38 @@ const lastReportLabel = computed(() => {
   const reportedAt = configuration.value?.sync.reportedAt;
   return reportedAt ? `Raport ${formatDateTime(reportedAt)}` : 'Brak czasu ostatniego raportu';
 });
+
+function ipv4Octets(value: string) {
+  const parts = value.split('.');
+  if (parts.length !== 4) return null;
+  const octets = parts.map((part) => (/^(0|[1-9]\d{0,2})$/.test(part) ? Number(part) : -1));
+  return octets.every((octet) => octet >= 0 && octet <= 255) ? octets : null;
+}
+
+function ipv4Number(value: string) {
+  const octets = ipv4Octets(value);
+  if (!octets) return null;
+  return (((octets[0] << 24) >>> 0) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+}
+
+function isIpv4(value: string) {
+  return ipv4Octets(value) !== null;
+}
+
+function isContiguousNetmask(value: string) {
+  const mask = ipv4Number(value);
+  if (mask === null || mask === 0 || mask === 0xffffffff) return false;
+  const inverted = ~mask >>> 0;
+  return (inverted & ((inverted + 1) >>> 0)) === 0;
+}
+
+function staticAddressAndGatewayMatch(network: DeviceConfiguration['network']) {
+  const address = ipv4Number(network.ipv4Address);
+  const mask = ipv4Number(network.subnetMask);
+  const gateway = ipv4Number(network.gateway);
+  if (address === null || mask === null || gateway === null) return false;
+  return (address & mask) >>> 0 === (gateway & mask) >>> 0;
+}
 
 const validationErrors = computed(() => {
   const errors: string[] = [];
@@ -541,6 +659,24 @@ const validationErrors = computed(() => {
     form.network.mqttKeepAliveSeconds > 900
   ) {
     errors.push('MQTT keep alive musi być liczbą całkowitą od 15 do 900 sekund.');
+  }
+  if (form.network.addressingMode === 'STATIC') {
+    const addresses = [
+      form.network.ipv4Address,
+      form.network.subnetMask,
+      form.network.gateway,
+      form.network.dnsPrimary,
+      form.network.dnsSecondary
+    ];
+    if (addresses.some((value) => !isIpv4(value))) {
+      errors.push('Wszystkie pola sieci statycznej muszą zawierać poprawne adresy IPv4.');
+    }
+    if (!isContiguousNetmask(form.network.subnetMask)) {
+      errors.push('Maska podsieci musi być ciągła, np. 255.255.255.0.');
+    }
+    if (!staticAddressAndGatewayMatch(form.network)) {
+      errors.push('Adres IPv4 i brama muszą należeć do tej samej podsieci.');
+    }
   }
   return errors;
 });
@@ -583,6 +719,11 @@ const comparisonRows = computed<ComparisonRow[]>(() => {
       reported: `${reported.network.mqttKeepAliveSeconds} s`
     },
     {
+      label: 'Adresacja sieci',
+      desired: desired.network.addressingMode,
+      reported: reported.network.addressingMode
+    },
+    {
       label: 'Rollback firmware',
       desired: desired.firmware.allowRollback ? 'Dozwolony' : 'Wyłączony',
       reported: reported.firmware.allowRollback ? 'Dozwolony' : 'Wyłączony'
@@ -615,6 +756,13 @@ function applyDesired(desired: DeviceConfiguration) {
   form.diagnostics.logLevel = desired.diagnostics.logLevel;
   form.diagnostics.maxMessageBytes = desired.diagnostics.maxMessageBytes;
   form.network.mqttKeepAliveSeconds = desired.network.mqttKeepAliveSeconds;
+  form.network.addressingMode = desired.network.addressingMode;
+  form.network.dhcpFallbackEnabled = desired.network.dhcpFallbackEnabled;
+  form.network.ipv4Address = desired.network.ipv4Address;
+  form.network.subnetMask = desired.network.subnetMask;
+  form.network.gateway = desired.network.gateway;
+  form.network.dnsPrimary = desired.network.dnsPrimary;
+  form.network.dnsSecondary = desired.network.dnsSecondary;
   form.firmware.allowRollback = desired.firmware.allowRollback;
 }
 
@@ -692,7 +840,7 @@ async function loadInitialData() {
 
 function metricList(metrics: string[]) {
   return metrics
-    .map((metric) => telemetryMetrics.find((item) => item.value === metric)?.label ?? metric)
+    .map((metric) => telemetryMetrics.value.find((item) => item.value === metric)?.label ?? metric)
     .join(', ');
 }
 
@@ -726,6 +874,10 @@ function formatDateTime(value: string) {
 
 onMounted(loadInitialData);
 useRealtimeRefresh(['iot.config.reported', 'iot.status'], () => loadData(false, false));
+useRealtimeRefresh(['iot.capabilities'], async () => {
+  devices.value = await api<Device[]>('/devices');
+  await loadData(false, false);
+});
 </script>
 
 <style src="../configuration.css"></style>

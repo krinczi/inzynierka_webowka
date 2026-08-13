@@ -9,6 +9,11 @@ import {
   ConfigurationSyncStatus,
   DeviceAccessRole,
   DeviceConfiguration,
+  DeviceCapabilities,
+  DeviceMetricCapability,
+  SensorBus,
+  SensorCapabilityState,
+  UnsupportedSensorDevice,
   DeviceLifecycleStatus,
   DeviceRecord,
   CredentialRetirementStatus,
@@ -71,6 +76,8 @@ export class IotIngestService {
         return this.ingestStatus(parsedTopic.deviceId, payload, receivedAt);
       case 'telemetry':
         return this.ingestTelemetry(parsedTopic.deviceId, payload, receivedAt);
+      case 'capabilities':
+        return this.ingestCapabilities(parsedTopic.deviceId, payload, receivedAt);
       case 'alerts':
         return this.ingestAlert(parsedTopic.deviceId, payload, receivedAt);
       case 'diagnostics':
@@ -415,45 +422,244 @@ export class IotIngestService {
     };
   }
 
+  private async ingestCapabilities(
+    deviceId: string,
+    payload: Record<string, unknown>,
+    receivedAt: string
+  ) {
+    const integer = (value: unknown, name: string, minimum: number, maximum: number) => {
+      if (!Number.isInteger(value) || Number(value) < minimum || Number(value) > maximum) {
+        throw new BadRequestException(`Nieprawidłowe pole capabilities.${name}.`);
+      }
+      return Number(value);
+    };
+    const text = (
+      value: unknown,
+      name: string,
+      maximum: number,
+      pattern?: RegExp,
+      allowEmpty = false
+    ) => {
+      if (
+        typeof value !== 'string' ||
+        (!allowEmpty && value.length === 0) ||
+        value.length > maximum ||
+        (pattern && !pattern.test(value))
+      ) {
+        throw new BadRequestException(`Nieprawidłowe pole capabilities.${name}.`);
+      }
+      return value;
+    };
+    const buses = new Set<SensorBus>([
+      'INTERNAL',
+      'ADC',
+      'I2C',
+      'SPI',
+      'UART',
+      'CAN',
+      'ONEWIRE',
+      'DIGITAL',
+      'VIRTUAL'
+    ]);
+    const states = new Set<SensorCapabilityState>([
+      'UNKNOWN',
+      'AVAILABLE',
+      'UNAVAILABLE',
+      'ERROR',
+      'UNSUPPORTED'
+    ]);
+    const schemaVersion = integer(payload.schemaVersion, 'schemaVersion', 1, 1);
+    const registryVersion = integer(payload.registryVersion, 'registryVersion', 1, 0xffff);
+    const maxSlots = integer(payload.maxSlots, 'maxSlots', 1, 32);
+    const registeredMask = integer(payload.registeredMask, 'registeredMask', 0, 0xffffffff);
+    if (!Array.isArray(payload.metrics) || payload.metrics.length > maxSlots) {
+      throw new BadRequestException('Nieprawidłowa lista capabilities.metrics.');
+    }
+
+    const slots = new Set<number>();
+    const ids = new Set<string>();
+    const metrics: DeviceMetricCapability[] = payload.metrics.map((raw, index) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new BadRequestException(`Nieprawidłowa metryka capabilities.metrics[${index}].`);
+      }
+      const item = raw as Record<string, unknown>;
+      const slot = integer(item.slot, `metrics[${index}].slot`, 0, maxSlots - 1);
+      const id = text(item.id, `metrics[${index}].id`, 31, /^[a-z][a-z0-9_.-]{0,30}$/);
+      const bus = text(item.bus, `metrics[${index}].bus`, 12) as SensorBus;
+      const state = text(item.state, `metrics[${index}].state`, 16) as SensorCapabilityState;
+      if (slots.has(slot) || ids.has(id) || !buses.has(bus) || !states.has(state)) {
+        throw new BadRequestException('Capabilities zawiera duplikat lub nieobsługiwaną wartość.');
+      }
+      slots.add(slot);
+      ids.add(id);
+      const minimumMilli = integer(
+        item.minimumMilli,
+        `metrics[${index}].minimumMilli`,
+        -0x80000000,
+        0x7fffffff
+      );
+      const maximumMilli = integer(
+        item.maximumMilli,
+        `metrics[${index}].maximumMilli`,
+        -0x80000000,
+        0x7fffffff
+      );
+      if (maximumMilli !== 0 && minimumMilli > maximumMilli) {
+        throw new BadRequestException('Zakres capability ma odwrócone granice.');
+      }
+      return {
+        slot,
+        id,
+        label: text(item.label, `metrics[${index}].label`, 47),
+        unit: text(item.unit, `metrics[${index}].unit`, 15, undefined, true),
+        driver: text(item.driver, `metrics[${index}].driver`, 31),
+        bus,
+        state,
+        minimumMilli,
+        maximumMilli
+      };
+    });
+
+    const calculatedMask = metrics.reduce((mask, metric) => mask + 2 ** metric.slot, 0);
+    if (calculatedMask !== registeredMask) {
+      throw new BadRequestException('registeredMask nie odpowiada liście metryk.');
+    }
+
+    const unsupportedPayload = payload.unsupportedDevices ?? [];
+    if (!Array.isArray(unsupportedPayload) || unsupportedPayload.length > 8) {
+      throw new BadRequestException('Nieprawidłowa lista unsupportedDevices.');
+    }
+    const unsupportedDevices: UnsupportedSensorDevice[] = unsupportedPayload.map((raw, index) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new BadRequestException(`Nieprawidłowy unsupportedDevices[${index}].`);
+      }
+      const item = raw as Record<string, unknown>;
+      const bus = text(item.bus, `unsupportedDevices[${index}].bus`, 12) as SensorBus;
+      if (!buses.has(bus)) {
+        throw new BadRequestException('Nieobsługiwana magistrala sensora.');
+      }
+      return {
+        bus,
+        address: integer(item.address, `unsupportedDevices[${index}].address`, 0, 0xffff),
+        identifier: text(item.identifier, `unsupportedDevices[${index}].identifier`, 64),
+        reason: text(item.reason, `unsupportedDevices[${index}].reason`, 96)
+      };
+    });
+
+    const device = await this.getOrCreateDevice(deviceId, payload);
+    const capabilities: DeviceCapabilities = {
+      schemaVersion,
+      registryVersion,
+      maxSlots,
+      registeredMask,
+      metrics,
+      unsupportedDevices,
+      updatedAt: receivedAt
+    };
+    device.capabilities = capabilities;
+    device.lastSeenAt = receivedAt;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.updatedAt = receivedAt;
+    await this.persistDevice(device);
+    this.publishRealtime('iot.capabilities', {
+      deviceId,
+      metricCount: metrics.length,
+      unsupportedCount: unsupportedDevices.length,
+      receivedAt
+    });
+    return {
+      accepted: true,
+      type: 'capabilities',
+      deviceId,
+      metricCount: metrics.length,
+      unsupportedCount: unsupportedDevices.length
+    };
+  }
+
   private async ingestTelemetry(
     deviceId: string,
     payload: Record<string, unknown>,
     receivedAt: string
   ) {
     const device = await this.getOrCreateDevice(deviceId, payload);
-    const metrics = [
+    const legacyMetrics = [
       ['voltage', 'V', ['voltage', 'vbat', 'batteryVoltage']],
       ['current', 'A', ['current', 'ampere']],
       ['temperature', 'degC', ['temperature', 'temp']],
       ['humidity', '%', ['humidity', 'hum']],
       ['signal', '%', ['signal', 'rssi']]
     ] as const;
-    const telemetryPayload = this.telemetryPayload(payload);
     const telemetryRecords: TelemetryRecord[] = [];
-    let inserted = 0;
+    const measurements = payload.measurements;
 
-    for (const [metric, unit, sourceKeys] of metrics) {
-      const value = this.firstNumberValue(telemetryPayload, sourceKeys);
-      if (value === null) {
-        continue;
+    if (Array.isArray(measurements)) {
+      if (measurements.length > 32) {
+        throw new BadRequestException('Payload telemetrii przekracza limit 32 pomiarów.');
       }
-
-      const telemetryRecord = {
-        id: randomUUID(),
-        deviceId: device.id,
-        metric,
-        value,
-        unit,
-        recordedAt: receivedAt
-      };
-      this.store.telemetry.push(telemetryRecord);
-      telemetryRecords.push(telemetryRecord);
-      inserted += 1;
+      const seenMetrics = new Set<string>();
+      for (const [index, raw] of measurements.entries()) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw new BadRequestException(`Nieprawidłowy measurements[${index}].`);
+        }
+        const measurement = raw as Record<string, unknown>;
+        const metric = String(measurement.metric ?? '');
+        const unit = String(measurement.unit ?? '');
+        const value = this.numberValue(measurement.value);
+        const quality = String(measurement.quality ?? 'GOOD');
+        const slot = Number(measurement.slot);
+        const registeredCapability = device.capabilities?.metrics.find(
+          (capability) => capability.id === metric
+        );
+        if (
+          !/^[a-z][a-z0-9_.-]{0,30}$/.test(metric) ||
+          !Number.isInteger(slot) ||
+          slot < 0 ||
+          slot > 31 ||
+          unit.length > 15 ||
+          value === null ||
+          seenMetrics.has(metric) ||
+          !['GOOD', 'STALE', 'ERROR', 'UNAVAILABLE'].includes(quality) ||
+          (device.capabilities != null &&
+            (!registeredCapability ||
+              registeredCapability.slot !== slot ||
+              registeredCapability.unit !== unit))
+        ) {
+          throw new BadRequestException(`Nieprawidłowy measurements[${index}].`);
+        }
+        seenMetrics.add(metric);
+        if (quality === 'ERROR' || quality === 'UNAVAILABLE') continue;
+        telemetryRecords.push({
+          id: randomUUID(),
+          deviceId: device.id,
+          metric,
+          value,
+          unit,
+          recordedAt: receivedAt
+        });
+      }
+    } else {
+      const telemetryPayload = this.telemetryPayload(payload);
+      for (const [metric, unit, sourceKeys] of legacyMetrics) {
+        const value = this.firstNumberValue(telemetryPayload, sourceKeys);
+        if (value === null) continue;
+        telemetryRecords.push({
+          id: randomUUID(),
+          deviceId: device.id,
+          metric,
+          value,
+          unit,
+          recordedAt: receivedAt
+        });
+      }
     }
 
-    if (inserted === 0) {
+    if (telemetryRecords.length === 0) {
       throw new BadRequestException('Payload telemetrii nie zawiera pól liczbowych.');
     }
+
+    this.store.telemetry.push(...telemetryRecords);
+    const inserted = telemetryRecords.length;
 
     device.lastSeenAt = receivedAt;
     device.connectionStatus = ConnectionStatus.Online;
@@ -773,7 +979,16 @@ export class IotIngestService {
         enabledMetrics: ['temperature', 'voltage', 'current', 'signal']
       },
       diagnostics: { logLevel: LogLevel.Info, maxMessageBytes: 512 },
-      network: { mqttKeepAliveSeconds: 60 },
+      network: {
+        mqttKeepAliveSeconds: 60,
+        addressingMode: 'DHCP',
+        dhcpFallbackEnabled: true,
+        ipv4Address: '0.0.0.0',
+        subnetMask: '0.0.0.0',
+        gateway: '0.0.0.0',
+        dnsPrimary: '0.0.0.0',
+        dnsSecondary: '0.0.0.0'
+      },
       firmware: { allowRollback: false }
     };
     const device: DeviceRecord = {
@@ -790,6 +1005,7 @@ export class IotIngestService {
       awsThingName: deviceId,
       awsIotConnected: true,
       hardwareUid: null,
+      capabilities: null,
       debugMode: {
         enabled: false,
         expiresAt: null,
@@ -928,6 +1144,17 @@ export class IotIngestService {
     entries.splice(limit);
   }
 
+  private capabilitiesForPersistence(capabilities: DeviceCapabilities) {
+    return {
+      schemaVersion: capabilities.schemaVersion,
+      registryVersion: capabilities.registryVersion,
+      maxSlots: capabilities.maxSlots,
+      registeredMask: capabilities.registeredMask,
+      metrics: capabilities.metrics,
+      unsupportedDevices: capabilities.unsupportedDevices
+    };
+  }
+
   private async persistDevice(device: DeviceRecord) {
     if (!this.prisma?.shouldUsePrisma()) {
       return;
@@ -955,6 +1182,10 @@ export class IotIngestService {
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         hardwareUid: device.hardwareUid,
+        sensorCapabilities: device.capabilities
+          ? JSON.parse(JSON.stringify(this.capabilitiesForPersistence(device.capabilities)))
+          : undefined,
+        capabilitiesUpdatedAt: this.dateOrNull(device.capabilities?.updatedAt ?? null),
         debugEnabled: device.debugMode.enabled,
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,
@@ -989,6 +1220,10 @@ export class IotIngestService {
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         hardwareUid: device.hardwareUid,
+        sensorCapabilities: device.capabilities
+          ? JSON.parse(JSON.stringify(this.capabilitiesForPersistence(device.capabilities)))
+          : undefined,
+        capabilitiesUpdatedAt: this.dateOrNull(device.capabilities?.updatedAt ?? null),
         debugEnabled: device.debugMode.enabled,
         debugExpiresAt: this.dateOrNull(device.debugMode.expiresAt),
         debugLogLevel: device.debugMode.logLevel,

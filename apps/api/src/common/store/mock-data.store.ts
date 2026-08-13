@@ -13,6 +13,7 @@ import {
   DeviceAccessRole,
   DeviceAssignmentRecord,
   DeviceConfiguration,
+  DeviceCapabilities,
   DeviceLifecycleStatus,
   DeviceRecord,
   DiagnosticLogRecord,
@@ -82,7 +83,14 @@ export class MockDataStore {
         maxMessageBytes: 512
       },
       network: {
-        mqttKeepAliveSeconds: 60
+        mqttKeepAliveSeconds: 60,
+        addressingMode: 'DHCP',
+        dhcpFallbackEnabled: true,
+        ipv4Address: '0.0.0.0',
+        subnetMask: '0.0.0.0',
+        gateway: '0.0.0.0',
+        dnsPrimary: '0.0.0.0',
+        dnsSecondary: '0.0.0.0'
       },
       firmware: {
         allowRollback: false
@@ -128,6 +136,7 @@ export class MockDataStore {
         awsThingName: 'thing-stm32h753-prod-001',
         awsIotConnected: true,
         hardwareUid: null,
+        capabilities: null,
         debugMode: {
           enabled: false,
           expiresAt: null,
@@ -171,6 +180,7 @@ export class MockDataStore {
         awsThingName: 'thing-stm32h753-field-014',
         awsIotConnected: false,
         hardwareUid: null,
+        capabilities: null,
         debugMode: {
           enabled: true,
           expiresAt: iso(-45),
@@ -437,6 +447,16 @@ export class MockDataStore {
         awsThingName: device.awsThingName,
         awsIotConnected: device.awsIotConnected,
         hardwareUid: device.hardwareUid,
+        capabilities:
+          device.sensorCapabilities &&
+          typeof device.sensorCapabilities === 'object' &&
+          !Array.isArray(device.sensorCapabilities)
+            ? {
+                ...(device.sensorCapabilities as unknown as Omit<DeviceCapabilities, 'updatedAt'>),
+                updatedAt:
+                  this.isoOrNull(device.capabilitiesUpdatedAt) ?? device.updatedAt.toISOString()
+              }
+            : null,
         debugMode: {
           enabled: device.debugEnabled,
           expiresAt: this.isoOrNull(device.debugExpiresAt),
@@ -621,7 +641,14 @@ export class MockDataStore {
         maxMessageBytes: 512
       },
       network: {
-        mqttKeepAliveSeconds: 60
+        mqttKeepAliveSeconds: 60,
+        addressingMode: 'DHCP',
+        dhcpFallbackEnabled: true,
+        ipv4Address: '0.0.0.0',
+        subnetMask: '0.0.0.0',
+        gateway: '0.0.0.0',
+        dnsPrimary: '0.0.0.0',
+        dnsSecondary: '0.0.0.0'
       },
       firmware: {
         allowRollback: false
@@ -661,7 +688,32 @@ export class MockDataStore {
         mqttKeepAliveSeconds:
           typeof candidate.network?.mqttKeepAliveSeconds === 'number'
             ? candidate.network.mqttKeepAliveSeconds
-            : fallback.network.mqttKeepAliveSeconds
+            : fallback.network.mqttKeepAliveSeconds,
+        addressingMode: candidate.network?.addressingMode === 'STATIC' ? 'STATIC' : 'DHCP',
+        dhcpFallbackEnabled:
+          typeof candidate.network?.dhcpFallbackEnabled === 'boolean'
+            ? candidate.network.dhcpFallbackEnabled
+            : fallback.network.dhcpFallbackEnabled,
+        ipv4Address:
+          typeof candidate.network?.ipv4Address === 'string'
+            ? candidate.network.ipv4Address
+            : fallback.network.ipv4Address,
+        subnetMask:
+          typeof candidate.network?.subnetMask === 'string'
+            ? candidate.network.subnetMask
+            : fallback.network.subnetMask,
+        gateway:
+          typeof candidate.network?.gateway === 'string'
+            ? candidate.network.gateway
+            : fallback.network.gateway,
+        dnsPrimary:
+          typeof candidate.network?.dnsPrimary === 'string'
+            ? candidate.network.dnsPrimary
+            : fallback.network.dnsPrimary,
+        dnsSecondary:
+          typeof candidate.network?.dnsSecondary === 'string'
+            ? candidate.network.dnsSecondary
+            : fallback.network.dnsSecondary
       },
       firmware: {
         allowRollback:

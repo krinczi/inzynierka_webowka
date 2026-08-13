@@ -87,75 +87,77 @@ enum FirmwareStorageStatus {
 }
 
 model User {
-  id               String             @id @default(uuid())
-  email            String             @unique
-  name             String
-  passwordHash     String
-  systemRole       SystemRole         @default(USER)
-  refreshTokenHash String?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-  assignments      DeviceAssignment[]
+  id                   String                 @id @default(uuid())
+  email                String                 @unique
+  name                 String
+  passwordHash         String
+  systemRole           SystemRole             @default(USER)
+  refreshTokenHash     String?
+  createdAt            DateTime               @default(now())
+  updatedAt            DateTime               @updatedAt
+  assignments          DeviceAssignment[]
   configurationChanges ConfigurationHistory[]
-  provisioningTokens ProvisioningToken[]
-  jobs             Job[]
+  provisioningTokens   ProvisioningToken[]
+  jobs                 Job[]
 }
 
 model Device {
-  id                   String                @id @default(uuid())
-  deviceId             String                @unique
-  serialNumber         String                @unique
-  name                 String
-  status               DeviceLifecycleStatus @default(INACTIVE)
-  connectionStatus     ConnectionStatus      @default(OFFLINE)
-  lastSeenAt           DateTime?
-  firmwareVersion      String                @default("0.0.0")
-  configurationVersion Int                   @default(1)
-  configurationDesired Json                  @default("{}")
-  configurationReported Json                 @default("{}")
-  configurationRequestVersion Int            @default(0)
-  configurationReportedVersion Int           @default(0)
-  configurationSyncStatus String             @default("PENDING")
-  configurationSyncMessage String?
-  configurationReportedAt DateTime?
-  awsThingName         String?
-  awsIotConnected      Boolean               @default(false)
-  hardwareUid          String?                @unique
-  debugEnabled         Boolean               @default(false)
-  debugExpiresAt       DateTime?
-  debugLogLevel        LogLevel              @default(INFO)
-  provisioningStatus   ProvisioningStatus    @default(NOT_STARTED)
-  credentialState      String                @default("EMPTY")
-  credentialStateUpdatedAt DateTime?
-  activeCertificateId  String?
-  candidateCertificateId String?
-  previousCertificateId String?
-  credentialRetirementStatus String          @default("NONE")
-  credentialRetirementError String?
+  id                            String                @id @default(uuid())
+  deviceId                      String                @unique
+  serialNumber                  String                @unique
+  name                          String
+  status                        DeviceLifecycleStatus @default(INACTIVE)
+  connectionStatus              ConnectionStatus      @default(OFFLINE)
+  lastSeenAt                    DateTime?
+  firmwareVersion               String                @default("0.0.0")
+  configurationVersion          Int                   @default(1)
+  configurationDesired          Json                  @default("{}")
+  configurationReported         Json                  @default("{}")
+  configurationRequestVersion   Int                   @default(0)
+  configurationReportedVersion  Int                   @default(0)
+  configurationSyncStatus       String                @default("PENDING")
+  configurationSyncMessage      String?
+  configurationReportedAt       DateTime?
+  awsThingName                  String?
+  awsIotConnected               Boolean               @default(false)
+  hardwareUid                   String?               @unique
+  sensorCapabilities            Json?
+  capabilitiesUpdatedAt         DateTime?
+  debugEnabled                  Boolean               @default(false)
+  debugExpiresAt                DateTime?
+  debugLogLevel                 LogLevel              @default(INFO)
+  provisioningStatus            ProvisioningStatus    @default(NOT_STARTED)
+  credentialState               String                @default("EMPTY")
+  credentialStateUpdatedAt      DateTime?
+  activeCertificateId           String?
+  candidateCertificateId        String?
+  previousCertificateId         String?
+  credentialRetirementStatus    String                @default("NONE")
+  credentialRetirementError     String?
   credentialRetirementUpdatedAt DateTime?
-  credentialRetiredAt  DateTime?
-  currentJobId         String?
-  createdAt            DateTime              @default(now())
-  updatedAt            DateTime              @updatedAt
+  credentialRetiredAt           DateTime?
+  currentJobId                  String?
+  createdAt                     DateTime              @default(now())
+  updatedAt                     DateTime              @updatedAt
 
-  assignments          DeviceAssignment[]
-  telemetry            Telemetry[]
-  events               Event[]
-  logs                 DiagnosticLog[]
-  commands             Command[]
-  configurations       ConfigurationHistory[]
-  provisioningTokens   ProvisioningToken[]
-  jobs                 Job[]
+  assignments        DeviceAssignment[]
+  telemetry          Telemetry[]
+  events             Event[]
+  logs               DiagnosticLog[]
+  commands           Command[]
+  configurations     ConfigurationHistory[]
+  provisioningTokens ProvisioningToken[]
+  jobs               Job[]
 }
 
 model DeviceAssignment {
   userId    String
   deviceId  String
   role      DeviceAccessRole
-  createdAt DateTime @default(now())
+  createdAt DateTime         @default(now())
 
-  user      User   @relation(fields: [userId], references: [id], onDelete: Cascade)
-  device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@id([userId, deviceId])
 }
@@ -168,7 +170,7 @@ model Telemetry {
   unit       String
   recordedAt DateTime @default(now())
 
-  device     Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId, metric, recordedAt])
 }
@@ -184,7 +186,7 @@ model Event {
   acknowledgedAt       DateTime?
   createdAt            DateTime      @default(now())
 
-  device               Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId, severity, status, createdAt])
 }
@@ -196,26 +198,26 @@ model DiagnosticLog {
   message   String
   createdAt DateTime @default(now())
 
-  device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId, level, createdAt])
 }
 
 model Command {
-  id                String   @id @default(uuid())
-  commandId         String   @unique
+  id                String    @id @default(uuid())
+  commandId         String    @unique
   deviceId          String
   type              String
   value             Json?
   topic             String
-  sentToAws         Boolean  @default(false)
-  status            String   @default("SENT")
+  sentToAws         Boolean   @default(false)
+  status            String    @default("SENT")
   resultMessage     String?
   executedAt        DateTime?
   requestedByUserId String
-  requestedAt       DateTime @default(now())
+  requestedAt       DateTime  @default(now())
 
-  device            Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
 
   @@index([deviceId, requestedAt])
 }
@@ -228,28 +230,28 @@ model ConfigurationHistory {
   changedByUserId String
   createdAt       DateTime @default(now())
 
-  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  changedBy       User   @relation(fields: [changedByUserId], references: [id])
+  device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  changedBy User   @relation(fields: [changedByUserId], references: [id])
 
   @@index([deviceId, version])
 }
 
 model ProvisioningToken {
-  id              String   @id @default(uuid())
+  id              String    @id @default(uuid())
   deviceId        String
-  tokenHash       String   @unique
+  tokenHash       String    @unique
   tokenHint       String
   expiresAt       DateTime
-  maxAttempts     Int      @default(5)
-  attempts        Int      @default(0)
+  maxAttempts     Int       @default(5)
+  attempts        Int       @default(0)
   lastAttemptAt   DateTime?
   nextAttemptAt   DateTime?
   consumedAt      DateTime?
   createdByUserId String
-  createdAt       DateTime @default(now())
+  createdAt       DateTime  @default(now())
 
-  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  createdBy       User   @relation(fields: [createdByUserId], references: [id])
+  device    Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  createdBy User   @relation(fields: [createdByUserId], references: [id])
 
   @@index([deviceId, expiresAt])
 }
@@ -272,10 +274,10 @@ model Job {
   createdAt       DateTime                @default(now())
   updatedAt       DateTime                @updatedAt
 
-  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  createdBy       User   @relation(fields: [createdByUserId], references: [id])
-  firmware        Firmware? @relation(fields: [firmwareId], references: [id], onDelete: Restrict)
-  history         JobHistory[]
+  device    Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  createdBy User         @relation(fields: [createdByUserId], references: [id])
+  firmware  Firmware?    @relation(fields: [firmwareId], references: [id], onDelete: Restrict)
+  history   JobHistory[]
 
   @@index([deviceId, status, createdAt])
 }
@@ -287,7 +289,7 @@ model JobHistory {
   message   String
   createdAt DateTime  @default(now())
 
-  job       Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
 }
 
 model Firmware {

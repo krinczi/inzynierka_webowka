@@ -4,7 +4,8 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional
+  Optional,
+  ServiceUnavailableException
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AwsIotService } from '../aws/aws-iot.service';
@@ -120,6 +121,7 @@ export class DevicesService {
       awsThingName: dto.awsThingName ?? null,
       awsIotConnected: false,
       hardwareUid: null,
+      capabilities: null,
       debugMode: {
         enabled: false,
         expiresAt: null,
@@ -140,13 +142,31 @@ export class DevicesService {
         desired: {
           telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] },
           diagnostics: { logLevel: LogLevel.Info, maxMessageBytes: 512 },
-          network: { mqttKeepAliveSeconds: 60 },
+          network: {
+            mqttKeepAliveSeconds: 60,
+            addressingMode: 'DHCP',
+            dhcpFallbackEnabled: true,
+            ipv4Address: '0.0.0.0',
+            subnetMask: '0.0.0.0',
+            gateway: '0.0.0.0',
+            dnsPrimary: '0.0.0.0',
+            dnsSecondary: '0.0.0.0'
+          },
           firmware: { allowRollback: false }
         },
         reported: {
           telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] },
           diagnostics: { logLevel: LogLevel.Info, maxMessageBytes: 512 },
-          network: { mqttKeepAliveSeconds: 60 },
+          network: {
+            mqttKeepAliveSeconds: 60,
+            addressingMode: 'DHCP',
+            dhcpFallbackEnabled: true,
+            ipv4Address: '0.0.0.0',
+            subnetMask: '0.0.0.0',
+            gateway: '0.0.0.0',
+            dnsPrimary: '0.0.0.0',
+            dnsSecondary: '0.0.0.0'
+          },
           firmware: { allowRollback: false }
         }
       },
@@ -226,16 +246,20 @@ export class DevicesService {
   }
 
   async sendCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
+    const ownerOnlyCommand = dto.type.startsWith('lifecycle.');
     const privilegedCommand =
       dto.type.startsWith('interaction.') ||
       dto.type.startsWith('provisioning.') ||
-      dto.type.startsWith('credentials.');
+      dto.type.startsWith('credentials.') ||
+      ownerOnlyCommand;
     const device = await this.getAuthorizedDevice(
       id,
       user,
-      privilegedCommand
-        ? [DeviceAccessRole.Owner, DeviceAccessRole.Technician]
-        : [DeviceAccessRole.Owner, DeviceAccessRole.Technician, DeviceAccessRole.Operator]
+      ownerOnlyCommand
+        ? [DeviceAccessRole.Owner]
+        : privilegedCommand
+          ? [DeviceAccessRole.Owner, DeviceAccessRole.Technician]
+          : [DeviceAccessRole.Owner, DeviceAccessRole.Technician, DeviceAccessRole.Operator]
     );
     const now = new Date();
     if (device.status === DeviceLifecycleStatus.Decommissioned) {
@@ -421,6 +445,35 @@ export class DevicesService {
 
     try {
       const thingName = device.awsThingName ?? device.deviceId;
+      let localWipeConfirmed = false;
+
+      if (!dto.forceCloudOnly) {
+        if (device.connectionStatus !== ConnectionStatus.Online || !device.awsIotConnected) {
+          throw new BadRequestException(
+            'Urządzenie jest offline. Włącz świadomy tryb cloud-only albo przywróć połączenie, aby potwierdzić lokalne usunięcie poświadczeń.'
+          );
+        }
+
+        const command = await this.sendCommand(
+          id,
+          {
+            type: 'lifecycle.decommission',
+            value: {
+              confirm: true,
+              hardwareUid: device.hardwareUid
+            }
+          },
+          user
+        );
+        const commandResult = await this.waitForCommandResult(command.commandId);
+        if (commandResult.status !== CommandStatus.Acked) {
+          throw new ConflictException(
+            commandResult.resultMessage ?? 'STM32 odrzucił lokalne wycofanie urządzenia.'
+          );
+        }
+        localWipeConfirmed = true;
+      }
+
       const allowlistResult = await this.awsIotService.disableProvisioningIdentity({
         hardwareUid: device.hardwareUid,
         thingName
@@ -453,6 +506,8 @@ export class DevicesService {
         deviceId: device.deviceId,
         status: device.status,
         decommissionedAt: completedAt,
+        localWipeConfirmed,
+        cloudOnly: Boolean(dto.forceCloudOnly),
         allowlistDisabled: allowlistResult.disabled,
         ...result
       };
@@ -652,7 +707,47 @@ export class DevicesService {
       return { confirm: true, hardwareUid };
     }
 
+    if (dto.type === 'lifecycle.factory_reset' || dto.type === 'lifecycle.decommission') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException(
+          'Komenda lifecycle wymaga obiektu value z potwierdzeniem i hardwareUid.'
+        );
+      }
+
+      const value = dto.value as Record<string, unknown>;
+      const hardwareUid =
+        typeof value.hardwareUid === 'string' ? value.hardwareUid.trim().toUpperCase() : '';
+      if (value.confirm !== true || !/^[0-9A-F]{24}$/.test(hardwareUid)) {
+        throw new BadRequestException(
+          'Operacja lifecycle wymaga confirm=true i poprawnego 24-znakowego hardwareUid.'
+        );
+      }
+      if (!device.hardwareUid || device.hardwareUid.toUpperCase() !== hardwareUid) {
+        throw new BadRequestException(
+          'hardwareUid operacji lifecycle nie zgadza się z tożsamością urządzenia.'
+        );
+      }
+
+      return { confirm: true, hardwareUid };
+    }
+
     return dto.value ?? true;
+  }
+
+  private async waitForCommandResult(commandId: string, timeoutMs = 12_000) {
+    const deadline = Date.now() + timeoutMs;
+
+    while (Date.now() < deadline) {
+      const command = this.store.commands.find((entry) => entry.commandId === commandId);
+      if (command?.status === CommandStatus.Acked || command?.status === CommandStatus.Failed) {
+        return command;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+
+    throw new ServiceUnavailableException(
+      'STM32 nie potwierdził lokalnego etapu operacji w wymaganym czasie. Stan AWS nie został zmieniony.'
+    );
   }
 
   private async persistDevice(device: DeviceRecord) {

@@ -4,6 +4,7 @@ import { io, type Socket } from 'socket.io-client';
 export type RealtimeChannel =
   | 'iot.status'
   | 'iot.telemetry'
+  | 'iot.capabilities'
   | 'iot.alert'
   | 'iot.diagnostic'
   | 'iot.command.result'

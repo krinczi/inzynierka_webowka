@@ -40,13 +40,31 @@ describe('JobsService firmware OTA', () => {
       desired: {
         telemetry: { frequencySeconds: 60, enabledMetrics: ['temperature'] },
         diagnostics: { logLevel: LogLevel.Info, maxMessageBytes: 512 },
-        network: { mqttKeepAliveSeconds: 60 },
+        network: {
+          mqttKeepAliveSeconds: 60,
+          addressingMode: 'DHCP',
+          dhcpFallbackEnabled: true,
+          ipv4Address: '0.0.0.0',
+          subnetMask: '0.0.0.0',
+          gateway: '0.0.0.0',
+          dnsPrimary: '0.0.0.0',
+          dnsSecondary: '0.0.0.0'
+        },
         firmware: { allowRollback: false }
       },
       reported: {
         telemetry: { frequencySeconds: 60, enabledMetrics: ['temperature'] },
         diagnostics: { logLevel: LogLevel.Info, maxMessageBytes: 512 },
-        network: { mqttKeepAliveSeconds: 60 },
+        network: {
+          mqttKeepAliveSeconds: 60,
+          addressingMode: 'DHCP',
+          dhcpFallbackEnabled: true,
+          ipv4Address: '0.0.0.0',
+          subnetMask: '0.0.0.0',
+          gateway: '0.0.0.0',
+          dnsPrimary: '0.0.0.0',
+          dnsSecondary: '0.0.0.0'
+        },
         firmware: { allowRollback: false }
       }
     },

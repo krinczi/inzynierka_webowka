@@ -26,6 +26,7 @@ const sqs = new SQSClient({ region });
 const subscriptions = [
   `${topicPrefix}/+/status`,
   `${topicPrefix}/+/telemetry`,
+  `${topicPrefix}/+/capabilities`,
   `${topicPrefix}/+/alerts`,
   `${topicPrefix}/+/diagnostics`,
   `${topicPrefix}/+/cmd/result`,

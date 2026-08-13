@@ -1,4 +1,12 @@
-import { Equals, IsBoolean, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import {
+  Equals,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength
+} from 'class-validator';
 
 export class DecommissionDeviceDto {
   @IsBoolean()
@@ -20,4 +28,8 @@ export class DecommissionDeviceDto {
   @MinLength(5)
   @MaxLength(240)
   reason!: string;
+
+  @IsBoolean()
+  @IsOptional()
+  forceCloudOnly?: boolean;
 }

@@ -39,6 +39,48 @@
       </div>
     </div>
 
+    <section v-if="device.capabilities" class="panel">
+      <div class="panel-header">
+        <div>
+          <h2>Możliwości pomiarowe</h2>
+          <p class="muted">
+            Rejestr sterowników zgłoszony przez firmware ·
+            {{ device.capabilities.metrics.length }} metryk
+          </p>
+        </div>
+        <span class="metric-chip">registry v{{ device.capabilities.registryVersion }}</span>
+      </div>
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Slot</th>
+            <th>Parametr</th>
+            <th>Jednostka</th>
+            <th>Magistrala</th>
+            <th>Sterownik</th>
+            <th>Stan</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="metric in device.capabilities.metrics" :key="metric.slot">
+            <td>{{ metric.slot }}</td>
+            <td>
+              <strong>{{ metric.label }}</strong
+              ><br /><small>{{ metric.id }}</small>
+            </td>
+            <td>{{ metric.unit }}</td>
+            <td>{{ metric.bus }}</td>
+            <td>{{ metric.driver }}</td>
+            <td><StatusBadge :label="metric.state" /></td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="device.capabilities.unsupportedDevices.length" class="error-box">
+        Wykryto {{ device.capabilities.unsupportedDevices.length }} urządzeń bez zarejestrowanego
+        sterownika. Firmware nie wykonuje na nich niebezpiecznych, zgadywanych odczytów.
+      </p>
+    </section>
+
     <section class="panel">
       <div class="panel-header">
         <div>
@@ -297,6 +339,40 @@
           </div>
         </div>
 
+        <div class="device-factory-reset">
+          <div>
+            <strong>Reset fabryczny i odzyskiwanie serwisowe</strong>
+            <p class="muted">
+              Usuwa lokalną konfigurację, zdarzenia i unikalne poświadczenia. Po restarcie
+              urządzenie ponownie wykona automatyczny provisioning, jeśli jego UID nadal jest
+              dozwolony.
+            </p>
+          </div>
+          <label>
+            Wpisz Device ID
+            <input
+              v-model.trim="factoryResetDeviceId"
+              autocomplete="off"
+              :placeholder="device.deviceId"
+            />
+          </label>
+          <label class="device-decommission-confirm">
+            <input v-model="factoryResetConfirmed" type="checkbox" />
+            <span>Potwierdzam trwałe usunięcie lokalnych ustawień i poświadczeń.</span>
+          </label>
+          <p v-if="factoryResetError" class="error-box">{{ factoryResetError }}</p>
+          <p v-if="factoryResetResult" class="metric-chip">{{ factoryResetResult }}</p>
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="!canFactoryReset || factoryResetPending"
+            @click="factoryResetDevice"
+          >
+            <i :class="factoryResetPending ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+            {{ factoryResetPending ? 'Planowanie resetu…' : 'Przywróć ustawienia fabryczne' }}
+          </button>
+        </div>
+
         <div class="form-grid device-decommission-form">
           <label>
             Powód wycofania
@@ -322,6 +398,17 @@
           <span>
             Rozumiem, że po tej operacji urządzenie utraci dostęp do AWS IoT i nie będzie można
             przywrócić go zwykłą zmianą statusu.
+          </span>
+        </label>
+
+        <label
+          v-if="device.connectionStatus !== 'ONLINE' || !device.awsIotConnected"
+          class="device-decommission-confirm"
+        >
+          <input v-model="decommissionCloudOnly" type="checkbox" />
+          <span>
+            Tryb awaryjny cloud-only: wycofaj dostęp w AWS bez potwierdzenia lokalnego kasowania,
+            ponieważ urządzenie jest offline.
           </span>
         </label>
 
@@ -360,20 +447,38 @@ const commandSending = ref(false);
 const commandResult = ref('');
 const commandError = ref('');
 const interactionDurationSeconds = ref(300);
+const factoryResetDeviceId = ref('');
+const factoryResetConfirmed = ref(false);
+const factoryResetPending = ref(false);
+const factoryResetError = ref('');
+const factoryResetResult = ref('');
 const decommissionReason = ref('');
 const decommissionDeviceId = ref('');
 const decommissionConfirmed = ref(false);
 const decommissionPending = ref(false);
 const decommissionError = ref('');
 const decommissionResult = ref('');
+const decommissionCloudOnly = ref(false);
+const canFactoryReset = computed(() => {
+  const current = device.value;
+  return Boolean(
+    current?.hardwareUid &&
+    factoryResetDeviceId.value === current.deviceId &&
+    factoryResetConfirmed.value &&
+    current.connectionStatus === 'ONLINE' &&
+    current.awsIotConnected
+  );
+});
 const canDecommission = computed(() => {
   const current = device.value;
+  const cloudOnlyRequired = current?.connectionStatus !== 'ONLINE' || !current?.awsIotConnected;
   return Boolean(
     current?.hardwareUid &&
     current.activeCertificateId &&
     decommissionReason.value.trim().length >= 5 &&
     decommissionDeviceId.value === current.deviceId &&
-    decommissionConfirmed.value
+    decommissionConfirmed.value &&
+    (!cloudOnlyRequired || decommissionCloudOnly.value)
   );
 });
 
@@ -386,6 +491,7 @@ useRealtimeRefresh(
   [
     'iot.status',
     'iot.telemetry',
+    'iot.capabilities',
     'iot.alert',
     'iot.diagnostic',
     'iot.command.result',
@@ -435,6 +541,31 @@ async function sendDeviceCommand(type: string, value: unknown) {
   }
 }
 
+async function factoryResetDevice() {
+  const current = device.value;
+  if (!current || !canFactoryReset.value) return;
+  factoryResetPending.value = true;
+  factoryResetError.value = '';
+  factoryResetResult.value = '';
+  try {
+    const result = await api<Record<string, any>>(`/devices/${route.params.id}/commands`, {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'lifecycle.factory_reset',
+        value: { confirm: true, hardwareUid: current.hardwareUid }
+      })
+    });
+    factoryResetResult.value = `Wysłano ${result.commandId}. STM32 potwierdzi operację i uruchomi się ponownie.`;
+    factoryResetConfirmed.value = false;
+    factoryResetDeviceId.value = '';
+  } catch (error) {
+    factoryResetError.value =
+      error instanceof Error ? error.message : 'Nie udało się zaplanować resetu fabrycznego.';
+  } finally {
+    factoryResetPending.value = false;
+  }
+}
+
 async function decommissionDevice() {
   const current = device.value;
   if (!current || !canDecommission.value) return;
@@ -449,11 +580,13 @@ async function decommissionDevice() {
         deviceId: current.deviceId,
         hardwareUid: current.hardwareUid,
         activeCertificateId: current.activeCertificateId,
-        reason: decommissionReason.value.trim()
+        reason: decommissionReason.value.trim(),
+        forceCloudOnly: decommissionCloudOnly.value
       })
     });
     decommissionResult.value = `Urządzenie ${result.deviceId} zostało wycofane.`;
     decommissionConfirmed.value = false;
+    decommissionCloudOnly.value = false;
     decommissionDeviceId.value = '';
     await loadDevice();
   } catch (error) {
@@ -502,6 +635,37 @@ function certificateHint(certificateId?: string | null) {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.75rem;
   text-overflow: ellipsis;
+}
+
+.device-factory-reset {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(190px, 0.8fr);
+  gap: 12px 16px;
+  align-items: end;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.device-factory-reset > div p {
+  margin: 5px 0 0;
+}
+
+.device-factory-reset > label:not(.device-decommission-confirm) {
+  display: grid;
+  gap: 7px;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.device-factory-reset .device-decommission-confirm {
+  grid-column: 1 / -1;
+}
+
+.device-factory-reset > button {
+  justify-self: end;
 }
 
 .device-decommission-form {

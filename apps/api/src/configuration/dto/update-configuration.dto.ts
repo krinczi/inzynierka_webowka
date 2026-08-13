@@ -7,15 +7,17 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsIP,
   IsOptional,
   IsString,
+  Matches,
   Max,
   Min,
   ValidateNested
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { LogLevel } from '../../common/types';
-import { SUPPORTED_TELEMETRY_METRICS } from '../configuration.contract';
+import { MAX_TELEMETRY_METRICS, TELEMETRY_METRIC_ID_PATTERN } from '../configuration.contract';
 
 class TelemetryConfigurationDto {
   @IsInt()
@@ -25,10 +27,10 @@ class TelemetryConfigurationDto {
 
   @IsArray()
   @ArrayNotEmpty()
-  @ArrayMaxSize(SUPPORTED_TELEMETRY_METRICS.length)
+  @ArrayMaxSize(MAX_TELEMETRY_METRICS)
   @ArrayUnique()
   @IsString({ each: true })
-  @IsIn(SUPPORTED_TELEMETRY_METRICS, { each: true })
+  @Matches(TELEMETRY_METRIC_ID_PATTERN, { each: true })
   enabledMetrics!: string[];
 }
 
@@ -47,6 +49,27 @@ class NetworkConfigurationDto {
   @Min(15)
   @Max(900)
   mqttKeepAliveSeconds!: number;
+
+  @IsIn(['DHCP', 'STATIC'])
+  addressingMode!: 'DHCP' | 'STATIC';
+
+  @IsBoolean()
+  dhcpFallbackEnabled!: boolean;
+
+  @IsIP(4)
+  ipv4Address!: string;
+
+  @IsIP(4)
+  subnetMask!: string;
+
+  @IsIP(4)
+  gateway!: string;
+
+  @IsIP(4)
+  dnsPrimary!: string;
+
+  @IsIP(4)
+  dnsSecondary!: string;
 }
 
 class FirmwareConfigurationDto {

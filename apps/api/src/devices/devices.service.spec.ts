@@ -3,7 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
-import { CredentialRetirementStatus, DeviceLifecycleStatus, SystemRole } from '../common/types';
+import {
+  CommandStatus,
+  ConnectionStatus,
+  CredentialRetirementStatus,
+  DeviceLifecycleStatus,
+  SystemRole
+} from '../common/types';
 import { DevicesService } from './devices.service';
 
 describe('DevicesService', () => {
@@ -489,7 +495,8 @@ describe('DevicesService', () => {
         deviceId: device.deviceId,
         hardwareUid: device.hardwareUid,
         activeCertificateId: device.activeCertificateId!,
-        reason: 'Planowe wycofanie urządzenia z linii testowej.'
+        reason: 'Planowe wycofanie urządzenia z linii testowej.',
+        forceCloudOnly: true
       },
       {
         sub: admin.id,
@@ -515,6 +522,8 @@ describe('DevicesService', () => {
       status: 'DECOMMISSIONED',
       allowlistDisabled: true,
       deactivated: true,
+      localWipeConfirmed: false,
+      cloudOnly: true,
       decommissionedAt: expect.any(String)
     });
     expect(device).toMatchObject({
@@ -530,6 +539,63 @@ describe('DevicesService', () => {
       })
     );
     expect(prisma.device.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('revokes cloud access only after the online device confirms its local wipe request', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.hardwareUid = '00112233445566778899AABB';
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    const awsIotService = {
+      publishCommand: vi.fn().mockResolvedValue({
+        sentToAws: true,
+        topic: `iot/dev/devices/${device.deviceId}/cmd`,
+        payload: {}
+      }),
+      disableProvisioningIdentity: vi.fn().mockResolvedValue({ disabled: true }),
+      deactivateDeviceCertificate: vi.fn().mockResolvedValue({ deactivated: true })
+    } as unknown as AwsIotService;
+    const service = new DevicesService(store, awsIotService);
+    const ackTimer = setInterval(() => {
+      const command = store.commands.find((entry) => entry.type === 'lifecycle.decommission');
+      if (command) {
+        command.status = CommandStatus.Acked;
+        clearInterval(ackTimer);
+      }
+    }, 5);
+
+    try {
+      const result = await service.decommission(
+        device.id,
+        {
+          confirm: true,
+          deviceId: device.deviceId,
+          hardwareUid: device.hardwareUid,
+          activeCertificateId: device.activeCertificateId!,
+          reason: 'Potwierdzone bezpieczne wycofanie urzÄ…dzenia.'
+        },
+        { sub: admin.id, email: admin.email, systemRole: admin.systemRole }
+      );
+
+      expect(awsIotService.publishCommand).toHaveBeenCalledWith(
+        device.deviceId,
+        expect.objectContaining({
+          type: 'lifecycle.decommission',
+          value: { confirm: true, hardwareUid: device.hardwareUid }
+        })
+      );
+      expect(result).toMatchObject({
+        localWipeConfirmed: true,
+        cloudOnly: false,
+        allowlistDisabled: true,
+        deactivated: true
+      });
+    } finally {
+      clearInterval(ackTimer);
+    }
   });
 
   it('does not contact AWS when decommission confirmation is stale', async () => {
@@ -584,6 +650,42 @@ describe('DevicesService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(awsIotService.publishCommand).not.toHaveBeenCalled();
+  });
+
+  it('publishes a guarded factory reset only for the matching hardware UID', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.hardwareUid = '00112233445566778899AABB';
+    const awsIotService = createAwsIotServiceMock();
+    vi.mocked(awsIotService.publishCommand).mockResolvedValue({
+      sentToAws: true,
+      topic: `iot/dev/devices/${device.deviceId}/cmd`,
+      payload: {}
+    });
+    const service = new DevicesService(store, awsIotService);
+
+    const result = await service.sendCommand(
+      device.id,
+      {
+        type: 'lifecycle.factory_reset',
+        value: {
+          confirm: true,
+          hardwareUid: device.hardwareUid.toLowerCase()
+        }
+      },
+      { sub: admin.id, email: admin.email, systemRole: admin.systemRole }
+    );
+
+    expect(awsIotService.publishCommand).toHaveBeenCalledWith(
+      device.deviceId,
+      expect.objectContaining({
+        type: 'lifecycle.factory_reset',
+        value: { confirm: true, hardwareUid: device.hardwareUid }
+      })
+    );
+    expect(result).toMatchObject({ deviceId: device.deviceId, status: CommandStatus.Sent });
   });
 
   it('rejects a command before publishing when the user has no device assignment', async () => {

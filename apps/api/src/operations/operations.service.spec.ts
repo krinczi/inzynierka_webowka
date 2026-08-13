@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
+import { ConnectionStatus, CredentialRetirementStatus, CredentialState } from '../common/types';
+import { DevicesService } from '../devices/devices.service';
 import { OperationsService } from './operations.service';
 
 describe('OperationsService', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it('reports database readiness without exposing connection details', async () => {
     const prisma = {
       shouldUsePrisma: vi.fn().mockReturnValue(true),
@@ -66,5 +70,75 @@ describe('OperationsService', () => {
     expect(result).toMatchObject({ deletedDiagnostics: 1, deletedTelemetry: 1 });
     expect(store.diagnosticLogs.map((entry) => entry.id)).toEqual(['new-log']);
     expect(store.telemetry.map((entry) => entry.id)).toEqual(['new-t']);
+  });
+
+  it('requests age-based credential rotation only for an eligible online device', async () => {
+    vi.stubEnv('CREDENTIAL_ROTATION_ENABLED', 'true');
+    vi.stubEnv('CREDENTIAL_ROTATION_AGE_DAYS', '30');
+    const store = new MockDataStore();
+    await store.ready();
+    const device = store.devices[0];
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.credentialState = CredentialState.Provisioned;
+    device.credentialStateUpdatedAt = '2025-01-01T00:00:00.000Z';
+    device.hardwareUid = '00112233445566778899AABB';
+    device.activeCertificateId = 'a'.repeat(64);
+    device.previousCertificateId = null;
+    device.candidateCertificateId = null;
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(false)
+    } as unknown as PrismaService;
+    const devicesService = {
+      sendCommand: vi.fn().mockResolvedValue({ commandId: 'automatic-rotation' }),
+      retirePreviousCertificate: vi.fn()
+    } as unknown as DevicesService;
+    const service = new OperationsService(prisma, store, devicesService);
+
+    const result = await service.runCredentialMaintenance(new Date('2026-08-13T00:00:00.000Z'));
+
+    expect(result).toMatchObject({ rotationsRequested: 1, certificatesRetired: 0 });
+    expect(devicesService.sendCommand).toHaveBeenCalledWith(
+      device.id,
+      {
+        type: 'credentials.rotate',
+        value: { confirm: true, hardwareUid: device.hardwareUid }
+      },
+      expect.objectContaining({ systemRole: 'SYSTEM_ADMIN' })
+    );
+  });
+
+  it('retires a validated previous certificate after the configured grace period', async () => {
+    vi.stubEnv('CREDENTIAL_RETIREMENT_ENABLED', 'true');
+    vi.stubEnv('CREDENTIAL_RETIREMENT_GRACE_MS', '60000');
+    const store = new MockDataStore();
+    await store.ready();
+    const device = store.devices[0];
+    device.credentialState = CredentialState.Provisioned;
+    device.credentialRetirementStatus = CredentialRetirementStatus.Pending;
+    device.credentialRetirementUpdatedAt = '2026-08-12T00:00:00.000Z';
+    device.activeCertificateId = 'b'.repeat(64);
+    device.previousCertificateId = 'a'.repeat(64);
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(false)
+    } as unknown as PrismaService;
+    const devicesService = {
+      sendCommand: vi.fn(),
+      retirePreviousCertificate: vi.fn().mockResolvedValue({ retired: true })
+    } as unknown as DevicesService;
+    const service = new OperationsService(prisma, store, devicesService);
+
+    const result = await service.runCredentialMaintenance(new Date('2026-08-13T00:00:00.000Z'));
+
+    expect(result).toMatchObject({ rotationsRequested: 0, certificatesRetired: 1 });
+    expect(devicesService.retirePreviousCertificate).toHaveBeenCalledWith(
+      device.id,
+      {
+        confirm: true,
+        activeCertificateId: device.activeCertificateId,
+        previousCertificateId: device.previousCertificateId
+      },
+      expect.objectContaining({ systemRole: 'SYSTEM_ADMIN' })
+    );
   });
 });

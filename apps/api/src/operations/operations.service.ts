@@ -1,6 +1,16 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
+import {
+  CommandStatus,
+  ConnectionStatus,
+  CredentialRetirementStatus,
+  CredentialState,
+  DeviceLifecycleStatus,
+  ProvisioningStatus,
+  SystemRole
+} from '../common/types';
+import { DevicesService } from '../devices/devices.service';
 
 const DAY_MS = 86_400_000;
 
@@ -18,29 +28,64 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
     21_600_000
   );
   private readonly retentionEnabled = process.env.RETENTION_ENABLED !== 'false';
+  private readonly credentialRotationEnabled = process.env.CREDENTIAL_ROTATION_ENABLED === 'true';
+  private readonly credentialRetirementEnabled =
+    process.env.CREDENTIAL_RETIREMENT_ENABLED === 'true';
+  private readonly credentialRotationAgeDays = this.days(
+    process.env.CREDENTIAL_ROTATION_AGE_DAYS,
+    330
+  );
+  private readonly credentialMaintenanceIntervalMs = this.interval(
+    process.env.CREDENTIAL_MAINTENANCE_INTERVAL_MS,
+    DAY_MS
+  );
+  private readonly credentialRetirementGraceMs = this.interval(
+    process.env.CREDENTIAL_RETIREMENT_GRACE_MS,
+    3_600_000
+  );
   private timer: NodeJS.Timeout | null = null;
+  private credentialTimer: NodeJS.Timeout | null = null;
+  private credentialMaintenanceRunning = false;
   private lastRetentionRunAt: string | null = null;
   private lastRetentionError: string | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly store: MockDataStore
+    private readonly store: MockDataStore,
+    private readonly devicesService?: DevicesService
   ) {}
 
   onModuleInit() {
-    if (!this.retentionEnabled) return;
-    this.timer = setInterval(() => {
-      void this.runRetention().catch((error) => {
-        this.lastRetentionError = error instanceof Error ? error.message : String(error);
-        this.logger.error(`Retention failed: ${this.lastRetentionError}`);
+    if (this.retentionEnabled) {
+      this.timer = setInterval(() => {
+        void this.runRetention().catch((error) => {
+          this.lastRetentionError = error instanceof Error ? error.message : String(error);
+          this.logger.error(`Retention failed: ${this.lastRetentionError}`);
+        });
+      }, this.retentionIntervalMs);
+      this.timer.unref();
+    }
+
+    if (this.credentialRotationEnabled || this.credentialRetirementEnabled) {
+      void this.runCredentialMaintenance().catch((error) => {
+        this.logger.error(
+          `Credential maintenance startup failed: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        );
       });
-    }, this.retentionIntervalMs);
-    this.timer.unref();
+      this.credentialTimer = setInterval(() => {
+        void this.runCredentialMaintenance();
+      }, this.credentialMaintenanceIntervalMs);
+      this.credentialTimer.unref();
+    }
   }
 
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
+    if (this.credentialTimer) clearInterval(this.credentialTimer);
     this.timer = null;
+    this.credentialTimer = null;
   }
 
   health() {
@@ -91,6 +136,13 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
         intervalMs: this.retentionIntervalMs,
         lastRunAt: this.lastRetentionRunAt,
         lastError: this.lastRetentionError
+      },
+      credentialMaintenance: {
+        rotationEnabled: this.credentialRotationEnabled,
+        retirementEnabled: this.credentialRetirementEnabled,
+        rotationAgeDays: this.credentialRotationAgeDays,
+        intervalMs: this.credentialMaintenanceIntervalMs,
+        retirementGraceMs: this.credentialRetirementGraceMs
       }
     };
   }
@@ -134,6 +186,101 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
       diagnosticCutoff: diagnosticCutoff.toISOString(),
       telemetryCutoff: telemetryCutoff.toISOString()
     };
+  }
+
+  async runCredentialMaintenance(now = new Date()) {
+    if (this.credentialMaintenanceRunning || !this.devicesService) {
+      return { rotationsRequested: 0, certificatesRetired: 0, skipped: true };
+    }
+
+    this.credentialMaintenanceRunning = true;
+    let rotationsRequested = 0;
+    let certificatesRetired = 0;
+    const systemUser = {
+      sub: 'system:credential-maintenance',
+      email: 'credential-maintenance@local.invalid',
+      systemRole: SystemRole.SystemAdmin
+    };
+
+    try {
+      await this.store.ready();
+      const rotationCutoff = now.getTime() - this.credentialRotationAgeDays * DAY_MS;
+      const retirementCutoff = now.getTime() - this.credentialRetirementGraceMs;
+
+      for (const device of this.store.devices) {
+        try {
+          const rotationAlreadySent = this.store.commands.some(
+            (command) =>
+              command.deviceId === device.id &&
+              command.type === 'credentials.rotate' &&
+              command.status === CommandStatus.Sent
+          );
+          const credentialUpdatedAt = device.credentialStateUpdatedAt
+            ? Date.parse(device.credentialStateUpdatedAt)
+            : Number.NaN;
+          const mayRotate =
+            this.credentialRotationEnabled &&
+            device.status === DeviceLifecycleStatus.Active &&
+            device.connectionStatus === ConnectionStatus.Online &&
+            device.awsIotConnected &&
+            device.provisioningStatus === ProvisioningStatus.Provisioned &&
+            device.credentialState === CredentialState.Provisioned &&
+            Boolean(device.hardwareUid && device.activeCertificateId) &&
+            !device.candidateCertificateId &&
+            !device.previousCertificateId &&
+            !rotationAlreadySent &&
+            Number.isFinite(credentialUpdatedAt) &&
+            credentialUpdatedAt <= rotationCutoff;
+
+          if (mayRotate) {
+            await this.devicesService.sendCommand(
+              device.id,
+              {
+                type: 'credentials.rotate',
+                value: { confirm: true, hardwareUid: device.hardwareUid }
+              },
+              systemUser
+            );
+            rotationsRequested++;
+            continue;
+          }
+
+          const retirementUpdatedAt = device.credentialRetirementUpdatedAt
+            ? Date.parse(device.credentialRetirementUpdatedAt)
+            : Number.NaN;
+          const mayRetire =
+            this.credentialRetirementEnabled &&
+            device.credentialState === CredentialState.Provisioned &&
+            device.credentialRetirementStatus === CredentialRetirementStatus.Pending &&
+            Boolean(device.activeCertificateId && device.previousCertificateId) &&
+            Number.isFinite(retirementUpdatedAt) &&
+            retirementUpdatedAt <= retirementCutoff;
+
+          if (mayRetire) {
+            await this.devicesService.retirePreviousCertificate(
+              device.id,
+              {
+                confirm: true,
+                activeCertificateId: device.activeCertificateId!,
+                previousCertificateId: device.previousCertificateId!
+              },
+              systemUser
+            );
+            certificatesRetired++;
+          }
+        } catch (error) {
+          this.logger.error(
+            `Credential maintenance failed for ${device.deviceId}: ${
+              error instanceof Error ? error.message : String(error)
+            }`
+          );
+        }
+      }
+
+      return { rotationsRequested, certificatesRetired, skipped: false };
+    } finally {
+      this.credentialMaintenanceRunning = false;
+    }
   }
 
   private days(raw: string | undefined, fallback: number) {

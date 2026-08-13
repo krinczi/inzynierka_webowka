@@ -344,6 +344,96 @@ describe('IotIngestService', () => {
     );
   });
 
+  it('stores a bounded sensor capability registry for a device', async () => {
+    const { service, store, realtime } = createService();
+
+    const result = await service.ingest({
+      topic: `${topicPrefix}/stm32-capabilities/capabilities`,
+      payload: {
+        schemaVersion: 1,
+        registryVersion: 1,
+        maxSlots: 32,
+        registeredMask: 35,
+        metrics: [
+          {
+            slot: 0,
+            id: 'temperature',
+            label: 'MCU temperature',
+            unit: 'degC',
+            driver: 'stm32h753.internal',
+            bus: 'INTERNAL',
+            state: 'AVAILABLE',
+            minimumMilli: -40000,
+            maximumMilli: 150000
+          },
+          {
+            slot: 1,
+            id: 'voltage',
+            label: 'Supply voltage',
+            unit: 'V',
+            driver: 'stm32h753.vrefint',
+            bus: 'INTERNAL',
+            state: 'AVAILABLE',
+            minimumMilli: 1800,
+            maximumMilli: 3600
+          },
+          {
+            slot: 5,
+            id: 'pressure',
+            label: 'Pressure',
+            unit: 'hPa',
+            driver: 'bmp280',
+            bus: 'I2C',
+            state: 'AVAILABLE',
+            minimumMilli: 300000,
+            maximumMilli: 1100000
+          }
+        ],
+        unsupportedDevices: []
+      }
+    });
+
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32-capabilities')!;
+    expect(result).toMatchObject({
+      accepted: true,
+      type: 'capabilities',
+      metricCount: 3,
+      unsupportedCount: 0
+    });
+    expect(device.capabilities?.metrics).toContainEqual(
+      expect.objectContaining({ slot: 5, id: 'pressure', bus: 'I2C' })
+    );
+    expect(realtime.publish).toHaveBeenCalledWith(
+      'iot.capabilities',
+      expect.objectContaining({ deviceId: 'stm32-capabilities', metricCount: 3 })
+    );
+  });
+
+  it('ingests dynamic telemetry measurements without a hard-coded metric list', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const telemetryCount = store.telemetry.length;
+
+    const result = await service.ingest({
+      topic: `${topicPrefix}/stm32-dynamic/telemetry`,
+      payload: {
+        schemaVersion: 2,
+        measurements: [
+          { slot: 5, metric: 'pressure', value: 1007.25, unit: 'hPa', quality: 'GOOD' },
+          { slot: 6, metric: 'co2', value: 612, unit: 'ppm', quality: 'STALE' }
+        ]
+      }
+    });
+
+    expect(result).toMatchObject({ type: 'telemetry', inserted: 2 });
+    expect(store.telemetry.slice(telemetryCount)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ metric: 'pressure', value: 1007.25, unit: 'hPa' }),
+        expect.objectContaining({ metric: 'co2', value: 612, unit: 'ppm' })
+      ])
+    );
+  });
+
   it('persists telemetry samples when Prisma mode is enabled', async () => {
     const prisma = createPrismaMock();
     const { service, store, realtime } = createService(prisma);

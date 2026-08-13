@@ -10,16 +10,23 @@ disabled.
    restricted Fleet Provisioning claim policy.
 2. Verify that the policy contains no ordinary device topics and no IoT control
    plane permissions.
-3. Build a factory firmware release containing the new claim credential. Never
-   commit the private key or generated credential header.
-4. Provision a dedicated canary UID from the allow-list and confirm that it
-   reconnects with a new unique certificate.
-5. Release the new factory image to manufacturing. Existing provisioned devices
-   require no change.
-6. After the factory-image overlap window, set the old claim certificate to
-   `INACTIVE`, monitor rejected provisioning attempts, then detach its policy.
-7. Retain certificate IDs, dates, approver and canary evidence in the release
-   record.
+3. Validate that the replacement is active, different from the current claim,
+   and has exactly one restricted claim policy:
+
+```powershell
+./infra/aws/fleet-provisioning/claim-certificate-operations.ps1 `
+  -Mode ValidateRotation -Region eu-north-1 `
+  -ClaimCertificateArn '<current-claim-certificate-arn>' `
+  -ReplacementClaimCertificateArn '<replacement-claim-certificate-arn>' `
+  -ExpectedPolicyName 'stm32h753-fleet-provisioning-claim'
+```
+
+The validation is read-only and never downloads or displays private keys. 4. Build a factory firmware release containing the new claim credential. Never
+commit the private key or generated credential header. 5. Provision a dedicated canary UID from the allow-list and confirm that it
+reconnects with a new unique certificate. 6. Release the new factory image to manufacturing. Existing provisioned devices
+require no change. 7. After the factory-image overlap window, set the old claim certificate to
+`INACTIVE`, monitor rejected provisioning attempts, then detach its policy. 8. Retain certificate IDs, dates, approver and canary evidence in the release
+record.
 
 Audit without changing AWS:
 

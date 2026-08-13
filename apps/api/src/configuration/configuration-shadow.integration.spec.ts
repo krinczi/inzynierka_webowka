@@ -63,7 +63,7 @@ describe('configuration Device Shadow integration', () => {
     });
     expect(publishedDesired).toEqual({
       deviceId: device.deviceId,
-      schemaVersion: 1,
+      schemaVersion: 3,
       configVersion: previousVersion + 1,
       configuration: desired
     });

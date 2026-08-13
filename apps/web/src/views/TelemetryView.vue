@@ -263,6 +263,15 @@ use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, LegendComponent
 interface Device {
   id: string;
   name: string;
+  capabilities?: {
+    metrics: Array<{
+      id: string;
+      label: string;
+      unit: string;
+      bus: string;
+      state: string;
+    }>;
+  } | null;
 }
 
 interface TelemetryEntry {
@@ -281,7 +290,7 @@ interface MetricInfo {
   tone: string;
 }
 
-const metricOptions: MetricInfo[] = [
+const baseMetricOptions: MetricInfo[] = [
   { value: 'temperature', label: 'Temperatura', icon: 'pi pi-sun', tone: 'metric-temperature' },
   { value: 'humidity', label: 'Wilgotność', icon: 'pi pi-cloud', tone: 'metric-humidity' },
   { value: 'voltage', label: 'Napięcie', icon: 'pi pi-bolt', tone: 'metric-voltage' },
@@ -297,6 +306,33 @@ const filters = reactive({
   deviceId: '',
   type: '',
   limit: 120
+});
+
+const metricOptions = computed<MetricInfo[]>(() => {
+  const metrics = new Map(baseMetricOptions.map((metric) => [metric.value, metric]));
+  for (const device of devices.value) {
+    for (const capability of device.capabilities?.metrics ?? []) {
+      if (!metrics.has(capability.id)) {
+        metrics.set(capability.id, {
+          value: capability.id,
+          label: capability.label || capability.id,
+          icon: capability.bus === 'I2C' || capability.bus === 'SPI' ? 'pi pi-box' : 'pi pi-gauge',
+          tone: 'metric-generic'
+        });
+      }
+    }
+  }
+  for (const entry of telemetry.value) {
+    if (!metrics.has(entry.metric)) {
+      metrics.set(entry.metric, {
+        value: entry.metric,
+        label: entry.metric,
+        icon: 'pi pi-gauge',
+        tone: 'metric-generic'
+      });
+    }
+  }
+  return [...metrics.values()];
 });
 
 const sortedTelemetry = computed(() =>
@@ -318,7 +354,7 @@ const latestReadings = computed(() => {
     if (!latest.has(entry.metric)) latest.set(entry.metric, entry);
   }
 
-  return metricOptions
+  return metricOptions.value
     .map((metric) => latest.get(metric.value))
     .filter((entry): entry is TelemetryEntry => Boolean(entry));
 });
@@ -419,7 +455,7 @@ const chartOption = computed<EChartsOption>(() => {
 
 function metricInfo(metric: string): MetricInfo {
   return (
-    metricOptions.find((item) => item.value === metric) ?? {
+    metricOptions.value.find((item) => item.value === metric) ?? {
       value: metric,
       label: metric,
       icon: 'pi pi-circle',
@@ -504,7 +540,7 @@ function formatDate(value: string) {
 }
 
 onMounted(() => loadAll());
-useRealtimeRefresh(['iot.status', 'iot.telemetry'], refreshLiveData);
+useRealtimeRefresh(['iot.status', 'iot.telemetry', 'iot.capabilities'], refreshLiveData);
 </script>
 
 <style src="../telemetry.css"></style>

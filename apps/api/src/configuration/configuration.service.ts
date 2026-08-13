@@ -11,7 +11,10 @@ import {
   SessionUser
 } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
-import { buildDesiredConfigurationMessage } from './configuration.contract';
+import {
+  buildDesiredConfigurationMessage,
+  validateNetworkConfiguration
+} from './configuration.contract';
 import { UpdateConfigurationDto } from './dto/update-configuration.dto';
 
 @Injectable()
@@ -57,6 +60,18 @@ export class ConfigurationService {
     if (desired.telemetry.enabledMetrics.length === 0) {
       throw new BadRequestException('Co najmniej jeden parametr telemetrii musi być włączony.');
     }
+    if (device.capabilities) {
+      const registered = new Set(device.capabilities.metrics.map((metric) => metric.id));
+      const unsupported = desired.telemetry.enabledMetrics.filter(
+        (metric) => !registered.has(metric)
+      );
+      if (unsupported.length > 0) {
+        throw new BadRequestException(
+          `Urządzenie nie zarejestrowało metryk: ${unsupported.join(', ')}.`
+        );
+      }
+    }
+    validateNetworkConfiguration(desired.network);
 
     const nextVersion = this.nextConfigurationVersion(device);
     const desiredMessage = buildDesiredConfigurationMessage(device.deviceId, nextVersion, desired);
