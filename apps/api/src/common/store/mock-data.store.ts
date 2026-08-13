@@ -387,17 +387,22 @@ export class MockDataStore {
 
     this.syncedFromPrisma = true;
     const [
+      users,
       devices,
+      assignments,
       telemetry,
       events,
       diagnosticLogs,
       commands,
+      configurationHistory,
       provisioningTokens,
       jobs,
       jobHistory,
       firmware
     ] = await Promise.all([
+      this.prisma.user.findMany(),
       this.prisma.device.findMany(),
+      this.prisma.deviceAssignment.findMany(),
       this.prisma.telemetry.findMany({
         orderBy: { recordedAt: 'desc' },
         take: 5_000
@@ -412,6 +417,10 @@ export class MockDataStore {
       }),
       this.prisma.command.findMany({
         orderBy: { requestedAt: 'desc' },
+        take: 1_000
+      }),
+      this.prisma.configurationHistory.findMany({
+        orderBy: { createdAt: 'desc' },
         take: 1_000
       }),
       this.prisma.provisioningToken.findMany({
@@ -431,6 +440,37 @@ export class MockDataStore {
         take: 500
       })
     ]);
+
+    /*
+     * In Prisma mode the database is authoritative. Demo records are useful
+     * only for the explicit mock profile; mixing them with persisted rows
+     * produces UI devices that cannot be updated in PostgreSQL.
+     */
+    this.users = [];
+    this.devices = [];
+    this.assignments = [];
+    this.telemetry = [];
+    this.events = [];
+    this.diagnosticLogs = [];
+    this.commands = [];
+    this.configurationHistory = [];
+    this.provisioningTokens = [];
+    this.jobs = [];
+    this.jobHistory = [];
+    this.firmware = [];
+
+    this.upsertById(
+      this.users,
+      users.map((user) => ({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        passwordHash: user.passwordHash,
+        refreshTokenHash: user.refreshTokenHash ?? undefined,
+        systemRole: user.systemRole as SystemRole,
+        createdAt: user.createdAt.toISOString()
+      }))
+    );
 
     this.upsertById(
       this.devices,
@@ -495,22 +535,14 @@ export class MockDataStore {
       }))
     );
 
-    const admin = this.users.find((user) => user.systemRole === SystemRole.SystemAdmin);
-    if (admin) {
-      for (const device of devices) {
-        const hasAssignment = this.assignments.some(
-          (assignment) => assignment.userId === admin.id && assignment.deviceId === device.id
-        );
-        if (!hasAssignment) {
-          this.assignments.push({
-            userId: admin.id,
-            deviceId: device.id,
-            role: DeviceAccessRole.Owner,
-            createdAt: device.createdAt.toISOString()
-          });
-        }
-      }
-    }
+    this.assignments.push(
+      ...assignments.map((assignment) => ({
+        userId: assignment.userId,
+        deviceId: assignment.deviceId,
+        role: assignment.role as DeviceAccessRole,
+        createdAt: assignment.createdAt.toISOString()
+      }))
+    );
 
     this.upsertById(
       this.telemetry,
@@ -562,6 +594,17 @@ export class MockDataStore {
         executedAt: this.isoOrUndefined(command.executedAt),
         requestedByUserId: command.requestedByUserId,
         requestedAt: command.requestedAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.configurationHistory,
+      configurationHistory.map((entry) => ({
+        id: entry.id,
+        deviceId: entry.deviceId,
+        version: entry.version,
+        desired: this.configurationFromValue(entry.desired),
+        changedByUserId: entry.changedByUserId,
+        createdAt: entry.createdAt.toISOString()
       }))
     );
     this.upsertById(

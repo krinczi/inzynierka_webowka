@@ -26,11 +26,11 @@ describe('configuration Shadow document normalization', () => {
       normalizeConfigurationShadowDocument(
         '$aws/things/stm32h753zi-dev-01/shadow/name/config/update/documents',
         { current: { state: { desired: {}, reported } } },
-        'iot/dev/devices',
+        'iot/v1/dev/devices',
         'config'
       )
     ).toEqual({
-      topic: 'iot/dev/devices/stm32h753zi-dev-01/config/reported',
+      topic: 'iot/v1/dev/devices/stm32h753zi-dev-01/config/reported',
       payload: reported
     });
   });
@@ -40,7 +40,7 @@ describe('configuration Shadow document normalization', () => {
       normalizeConfigurationShadowDocument(
         '$aws/things/stm32h753zi-dev-01/shadow/name/config/update/documents',
         { current: { state: { desired: { configVersion: 5 } } } },
-        'iot/dev/devices',
+        'iot/v1/dev/devices',
         'config'
       )
     ).toBeNull();

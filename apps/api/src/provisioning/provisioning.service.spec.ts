@@ -29,7 +29,7 @@ describe('ProvisioningService', () => {
         commandId: 'cmd-provisioning-1',
         status: 'SENT',
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/cmd`
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
       })
     } as unknown as DevicesService;
 

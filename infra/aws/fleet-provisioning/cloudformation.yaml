@@ -16,6 +16,11 @@ Parameters:
     Type: String
     Default: stm32h753zi-
     AllowedPattern: '^[A-Za-z0-9:_-]{1,64}$'
+  TopicContractVersion:
+    Type: String
+    Default: v1
+    Description: Version segment shared by the device, backend and AWS IoT policy.
+    AllowedPattern: '^v[1-9][0-9]*$'
   ConfigurationShadowName:
     Type: String
     Default: config
@@ -41,13 +46,13 @@ Resources:
               - iot:Publish
               - iot:Receive
             Resource:
-              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/iot/dev/devices/${!iot:Connection.Thing.ThingName}/*'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/iot/${TopicContractVersion}/dev/devices/${!iot:Connection.Thing.ThingName}/*'
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*'
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topic/$aws/things/${!iot:Connection.Thing.ThingName}/shadow/name/${ConfigurationShadowName}/*'
           - Effect: Allow
             Action: iot:Subscribe
             Resource:
-              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/iot/dev/devices/${!iot:Connection.Thing.ThingName}/*'
+              - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/iot/${TopicContractVersion}/dev/devices/${!iot:Connection.Thing.ThingName}/*'
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/jobs/*'
               - !Sub 'arn:${AWS::Partition}:iot:${AWS::Region}:${AWS::AccountId}:topicfilter/$aws/things/${!iot:Connection.Thing.ThingName}/shadow/name/${ConfigurationShadowName}/*'
 
@@ -269,6 +274,8 @@ Outputs:
     Value: !Ref ClaimPolicy
   DevicePolicyName:
     Value: !Ref DeviceRegistrationPolicy
+  TopicContractVersion:
+    Value: !Ref TopicContractVersion
   ConfigurationShadowName:
     Value: !Ref ConfigurationShadowName
   AllowedDevicesTableName:

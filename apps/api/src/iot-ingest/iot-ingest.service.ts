@@ -41,7 +41,7 @@ interface ParsedTopic {
 
 @Injectable()
 export class IotIngestService {
-  private readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
+  private readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/v1/dev/devices';
   private readonly ingestSecret = process.env.IOT_INGEST_SECRET ?? '';
 
   constructor(
@@ -68,14 +68,14 @@ export class IotIngestService {
         reason: 'DEVICE_DECOMMISSIONED'
       };
     }
-    const receivedAt =
-      this.timestampToIso(payload.ts) ?? dto.receivedAt ?? new Date().toISOString();
+    const ingestedAt = dto.receivedAt ?? new Date().toISOString();
+    const receivedAt = this.timestampToIso(payload.ts) ?? ingestedAt;
 
     switch (parsedTopic.channel) {
       case 'status':
         return this.ingestStatus(parsedTopic.deviceId, payload, receivedAt);
       case 'telemetry':
-        return this.ingestTelemetry(parsedTopic.deviceId, payload, receivedAt);
+        return this.ingestTelemetry(parsedTopic.deviceId, payload, receivedAt, ingestedAt);
       case 'capabilities':
         return this.ingestCapabilities(parsedTopic.deviceId, payload, receivedAt);
       case 'alerts':
@@ -580,7 +580,8 @@ export class IotIngestService {
   private async ingestTelemetry(
     deviceId: string,
     payload: Record<string, unknown>,
-    receivedAt: string
+    recordedAt: string,
+    ingestedAt: string
   ) {
     const device = await this.getOrCreateDevice(deviceId, payload);
     const legacyMetrics = [
@@ -592,6 +593,25 @@ export class IotIngestService {
     ] as const;
     const telemetryRecords: TelemetryRecord[] = [];
     const measurements = payload.measurements;
+    if (
+      payload.sampleId !== undefined &&
+      (typeof payload.sampleId !== 'string' ||
+        !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$/.test(payload.sampleId))
+    ) {
+      throw new BadRequestException('Pole sampleId telemetrii ma nieprawidłowy format.');
+    }
+    const sampleId =
+      typeof payload.sampleId === 'string' &&
+      /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$/.test(payload.sampleId)
+        ? payload.sampleId
+        : null;
+    const knownRecordIds = new Set(this.store.telemetry.map((entry) => entry.id));
+    const appendRecord = (metric: string, value: number, unit: string) => {
+      const id = sampleId ? `${device.id}:${sampleId}:${metric}` : randomUUID();
+      if (knownRecordIds.has(id)) return;
+      knownRecordIds.add(id);
+      telemetryRecords.push({ id, deviceId: device.id, metric, value, unit, recordedAt });
+    };
 
     if (Array.isArray(measurements)) {
       if (measurements.length > 32) {
@@ -629,47 +649,44 @@ export class IotIngestService {
         }
         seenMetrics.add(metric);
         if (quality === 'ERROR' || quality === 'UNAVAILABLE') continue;
-        telemetryRecords.push({
-          id: randomUUID(),
-          deviceId: device.id,
-          metric,
-          value,
-          unit,
-          recordedAt: receivedAt
-        });
+        appendRecord(metric, value, unit);
       }
     } else {
       const telemetryPayload = this.telemetryPayload(payload);
       for (const [metric, unit, sourceKeys] of legacyMetrics) {
         const value = this.firstNumberValue(telemetryPayload, sourceKeys);
         if (value === null) continue;
-        telemetryRecords.push({
-          id: randomUUID(),
-          deviceId: device.id,
-          metric,
-          value,
-          unit,
-          recordedAt: receivedAt
-        });
+        appendRecord(metric, value, unit);
       }
     }
 
     if (telemetryRecords.length === 0) {
-      throw new BadRequestException('Payload telemetrii nie zawiera pól liczbowych.');
+      if (!sampleId) {
+        throw new BadRequestException('Payload telemetrii nie zawiera pól liczbowych.');
+      }
+
+      /* A QoS 1 replay is still proof that the device is online. Use the
+       * broker-ingest time here, never the historical sample timestamp. */
+      device.lastSeenAt = ingestedAt;
+      device.connectionStatus = ConnectionStatus.Online;
+      device.awsIotConnected = true;
+      device.updatedAt = ingestedAt;
+      await this.persistDevice(device);
+      return { accepted: true, duplicate: true, type: 'telemetry', deviceId, inserted: 0 };
     }
 
     this.store.telemetry.push(...telemetryRecords);
     const inserted = telemetryRecords.length;
 
-    device.lastSeenAt = receivedAt;
+    device.lastSeenAt = ingestedAt;
     device.connectionStatus = ConnectionStatus.Online;
     device.awsIotConnected = true;
-    device.updatedAt = receivedAt;
+    device.updatedAt = ingestedAt;
     await this.persistDevice(device);
     await this.persistTelemetry(telemetryRecords);
     this.trimByNewest(this.store.telemetry, 5_000, 'recordedAt');
-    this.publishRealtime('iot.telemetry', { deviceId, inserted, receivedAt });
-    return { accepted: true, type: 'telemetry', deviceId, inserted };
+    this.publishRealtime('iot.telemetry', { deviceId, inserted, receivedAt: ingestedAt });
+    return { accepted: true, duplicate: false, type: 'telemetry', deviceId, inserted };
   }
 
   private async ingestAlert(
@@ -796,18 +813,21 @@ export class IotIngestService {
       command.executedAt = executedAt;
       await this.persistCommandResult(command);
 
-      const event: EventRecord = {
-        id: randomUUID(),
-        deviceId: device.id,
-        severity: status === CommandStatus.Acked ? EventSeverity.Info : EventSeverity.Warning,
-        code: status === CommandStatus.Acked ? 'COMMAND_ACKED' : 'COMMAND_FAILED',
-        message: `${command.type}: ${message}`,
-        status: EventStatus.New,
-        createdAt: receivedAt
-      };
-      this.store.events.push(event);
-      await this.persistEvent(event);
-      this.trimByNewest(this.store.events, 2_000, 'createdAt');
+      const eventId = `${device.id}:command-result:${commandId}:${status}`;
+      if (!this.store.events.some((entry) => entry.id === eventId)) {
+        const event: EventRecord = {
+          id: eventId,
+          deviceId: device.id,
+          severity: status === CommandStatus.Acked ? EventSeverity.Info : EventSeverity.Warning,
+          code: status === CommandStatus.Acked ? 'COMMAND_ACKED' : 'COMMAND_FAILED',
+          message: `${command.type}: ${message}`,
+          status: EventStatus.New,
+          createdAt: receivedAt
+        };
+        this.store.events.push(event);
+        await this.persistEvent(event);
+        this.trimByNewest(this.store.events, 2_000, 'createdAt');
+      }
 
       if (command.type === 'provisioning.apply') {
         device.provisioningStatus =

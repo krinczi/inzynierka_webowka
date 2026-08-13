@@ -619,7 +619,7 @@ iot/{environment}/devices/{thingName}/...
 W środowisku rozwojowym:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/...
+iot/v1/dev/devices/stm32h753zi-dev-01/...
 ```
 
 | Sufiks        | Kierunek                     | Treść                                                    |
@@ -1841,7 +1841,7 @@ COOKIE_SECURE=false
 AWS_IOT_REGION=eu-north-1
 AWS_IOT_ENDPOINT=<account-specific-ats-endpoint>
 AWS_IOT_CLIENT_ID=iot-manager-worker-dev
-AWS_IOT_TOPIC_PREFIX=iot/dev/devices
+AWS_IOT_TOPIC_PREFIX=iot/v1/dev/devices
 AWS_IOT_CERT_PATH=<ścieżka-do-certyfikatu-backendu>
 AWS_IOT_KEY_PATH=<ścieżka-do-prywatnego-klucza-backendu>
 AWS_IOT_CA_PATH=<ścieżka-do-AmazonRootCA1>

@@ -36,17 +36,17 @@ Do zrobienia w AWS:
 Minimalne topiki STM32:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/status
-iot/dev/devices/stm32h753zi-dev-01/telemetry
-iot/dev/devices/stm32h753zi-dev-01/alerts
+iot/v1/dev/devices/stm32h753zi-dev-01/status
+iot/v1/dev/devices/stm32h753zi-dev-01/telemetry
+iot/v1/dev/devices/stm32h753zi-dev-01/alerts
 ```
 
 Minimalne topiki do odbioru przez STM32:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/cmd
-iot/dev/devices/stm32h753zi-dev-01/config/desired
-iot/dev/devices/stm32h753zi-dev-01/jobs
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd
+iot/v1/dev/devices/stm32h753zi-dev-01/config/desired
+iot/v1/dev/devices/stm32h753zi-dev-01/jobs
 ```
 
 ## 2. Plik `.env`
@@ -57,7 +57,7 @@ Trzeba uzupelnic lokalny `.env` wartosciami AWS IoT:
 AWS_IOT_REGION=eu-north-1
 AWS_IOT_ENDPOINT=xxxxx-ats.iot.eu-north-1.amazonaws.com
 AWS_IOT_CLIENT_ID=iot-manager-worker-dev
-AWS_IOT_TOPIC_PREFIX=iot/dev/devices
+AWS_IOT_TOPIC_PREFIX=iot/v1/dev/devices
 AWS_IOT_CERT_PATH=C:\path\to\worker-certificate.pem.crt
 AWS_IOT_KEY_PATH=C:\path\to\worker-private.pem.key
 AWS_IOT_CA_PATH=C:\path\to\AmazonRootCA1.pem
@@ -124,7 +124,7 @@ Scenariusz komendy:
 3. Backend publikuje na:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/cmd
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd
 ```
 
 4. STM32 odbiera payload:
@@ -224,7 +224,7 @@ Do zrobienia:
 - ustalic topic potwierdzen, np.:
 
 ```text
-iot/dev/devices/{deviceId}/cmd/result
+iot/v1/dev/devices/{deviceId}/cmd/result
 ```
 
 - dodac worker subskrybujacy ten topic,

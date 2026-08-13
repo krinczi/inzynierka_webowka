@@ -35,7 +35,7 @@ services:
       AWS_REGION: eu-central-1
       AWS_IOT_REGION: ${AWS_IOT_REGION:-eu-north-1}
       AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:-}
-      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/dev/devices}
+      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/v1/dev/devices}
       IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:-local-ingest-secret}
     ports:
       - '3000:3000'
@@ -55,7 +55,7 @@ services:
       AWS_IOT_REGION: ${AWS_IOT_REGION:-eu-north-1}
       AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:-}
       AWS_IOT_CLIENT_ID: ${AWS_IOT_CLIENT_ID:-iot-manager-worker-dev}
-      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/dev/devices}
+      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/v1/dev/devices}
       AWS_IOT_CERT_PATH: ${AWS_IOT_CERT_PATH:-}
       AWS_IOT_KEY_PATH: ${AWS_IOT_KEY_PATH:-}
       AWS_IOT_CA_PATH: ${AWS_IOT_CA_PATH:-}

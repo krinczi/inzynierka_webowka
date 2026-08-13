@@ -26,7 +26,7 @@ describe('DiagnosticsService', () => {
         commandId: 'cmd-interaction-1',
         status: 'SENT',
         sentToAws: true,
-        topic: 'iot/dev/devices/stm32-001/cmd'
+        topic: 'iot/v1/dev/devices/stm32-001/cmd'
       })
     } as unknown as DevicesService;
 

@@ -15,7 +15,7 @@ const queueUrl = process.env.AWS_SQS_TELEMETRY_QUEUE_URL;
 const pollIntervalMs = Number(process.env.WORKER_POLL_INTERVAL_MS ?? 5000);
 const iotEndpoint = process.env.AWS_IOT_ENDPOINT;
 const mqttClientId = process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager-worker-dev';
-const topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
+const topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/v1/dev/devices';
 const configurationShadowName = process.env.AWS_IOT_CONFIG_SHADOW_NAME ?? 'config';
 const ingestUrl =
   process.env.IOT_INGEST_URL ??

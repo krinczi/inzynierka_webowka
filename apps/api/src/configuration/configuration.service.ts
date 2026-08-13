@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -50,6 +50,7 @@ export class ConfigurationService {
       DeviceAccessRole.Technician,
       DeviceAccessRole.Operator
     ]);
+    await this.assertPersistentDeviceExists(device);
     const desired: DeviceConfiguration = {
       telemetry: dto.telemetry ?? device.configuration.desired.telemetry,
       diagnostics: dto.diagnostics ?? device.configuration.desired.diagnostics,
@@ -133,6 +134,22 @@ export class ConfigurationService {
         updatedAt: new Date(device.updatedAt)
       }
     });
+  }
+
+  private async assertPersistentDeviceExists(device: DeviceRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    const persisted = await this.prisma.device.findUnique({
+      where: { id: device.id },
+      select: { id: true }
+    });
+    if (!persisted) {
+      throw new NotFoundException(
+        'Urz\u0105dzenie nie istnieje w aktywnej bazie danych. Od\u015bwie\u017c list\u0119 urz\u0105dze\u0144.'
+      );
+    }
   }
 
   private nextConfigurationVersion(device: DeviceRecord) {

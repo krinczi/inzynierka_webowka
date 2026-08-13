@@ -46,11 +46,35 @@ describe('MockDataStore', () => {
     ]);
     const prisma = {
       shouldUsePrisma: vi.fn().mockReturnValue(true),
+      user: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'persisted-admin',
+            email: 'persisted@example.com',
+            name: 'Persisted Admin',
+            passwordHash: 'persisted-hash',
+            refreshTokenHash: null,
+            systemRole: 'SYSTEM_ADMIN',
+            createdAt: persistedAt
+          }
+        ])
+      },
       device: { findMany: deviceFindMany },
+      deviceAssignment: {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            userId: 'persisted-admin',
+            deviceId: 'persisted-device',
+            role: DeviceAccessRole.Owner,
+            createdAt: persistedAt
+          }
+        ])
+      },
       telemetry: { findMany: telemetryFindMany },
       event: { findMany: vi.fn().mockResolvedValue([]) },
       diagnosticLog: { findMany: vi.fn().mockResolvedValue([]) },
       command: { findMany: vi.fn().mockResolvedValue([]) },
+      configurationHistory: { findMany: vi.fn().mockResolvedValue([]) },
       job: { findMany: vi.fn().mockResolvedValue([]) },
       jobHistory: { findMany: vi.fn().mockResolvedValue([]) },
       firmware: { findMany: vi.fn().mockResolvedValue([]) },
@@ -72,6 +96,15 @@ describe('MockDataStore', () => {
         lastSeenAt: persistedAt.toISOString()
       })
     );
+    expect(store.devices).toHaveLength(1);
+    expect(store.devices.some((device) => device.deviceId === 'stm32h753-prod-001')).toBe(false);
+    expect(store.users).toEqual([
+      expect.objectContaining({
+        id: 'persisted-admin',
+        email: 'persisted@example.com'
+      })
+    ]);
+    expect(store.users.some((user) => user.email === 'operator@example.com')).toBe(false);
     expect(store.telemetry).toContainEqual(
       expect.objectContaining({
         id: 'persisted-telemetry',

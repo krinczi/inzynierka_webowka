@@ -100,8 +100,8 @@ ale nie tworzy kolejnego rekordu ani zdarzenia realtime.
 
 ## 8. Test E2E
 
-1. Zasubskrybuj w AWS IoT Test Client `iot/dev/devices/+/alerts` i
-   `iot/dev/devices/+/diagnostics`.
+1. Zasubskrybuj w AWS IoT Test Client `iot/v1/dev/devices/+/alerts` i
+   `iot/v1/dev/devices/+/diagnostics`.
 2. Uruchom STM32. Po zestawieniu MQTT oczekuj diagnostyki `MQTT_CONNECTED`.
 3. Odłącz Ethernet na kilka sekund i podłącz ponownie.
 4. Po reconnect oczekuj `ETHERNET_LINK_LOST`, `ETHERNET_LINK_RESTORED` oraz informacji

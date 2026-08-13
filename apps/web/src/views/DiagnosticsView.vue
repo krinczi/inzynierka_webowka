@@ -217,6 +217,23 @@
 
         <form class="diagnostics-filter-form" @submit.prevent="loadLogs()">
           <label class="field">
+            <span>Urz&#261;dzenie</span>
+            <span class="diagnostics-input-wrap">
+              <i class="pi pi-microchip" />
+              <AppSelect
+                v-model="selectedDeviceId"
+                menu-label="Urzadzenia diagnostyczne"
+                :disabled="isLoading || devices.length === 0"
+                @change="changeSelectedDevice"
+              >
+                <option v-for="device in devices" :key="device.id" :value="device.id">
+                  {{ device.name }} - {{ device.deviceId }}
+                </option>
+              </AppSelect>
+            </span>
+          </label>
+
+          <label class="field">
             <span>Poziom logu</span>
             <span class="diagnostics-input-wrap">
               <i class="pi pi-align-left" />
@@ -236,14 +253,6 @@
               <input v-model.number="filters.limit" type="number" min="1" max="1000" />
             </span>
           </label>
-
-          <div class="diagnostics-filter-context">
-            <span><i class="pi pi-microchip" /></span>
-            <div>
-              <small>Źródło logów</small>
-              <strong>{{ selectedDeviceName }}</strong>
-            </div>
-          </div>
 
           <div class="diagnostics-filter-actions">
             <button
@@ -308,6 +317,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import AppSelect from '../components/AppSelect.vue';
 import { api } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
@@ -316,7 +326,9 @@ type LogLevel = 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
 
 interface Device {
   id: string;
+  deviceId: string;
   name: string;
+  connectionStatus: 'ONLINE' | 'OFFLINE';
 }
 
 interface DiagnosticLog {
@@ -401,6 +413,7 @@ const levelCards: LevelCard[] = [
 ];
 
 const devices = ref<Device[]>([]);
+const route = useRoute();
 const logs = ref<DiagnosticLog[]>([]);
 const selectedDeviceId = ref('');
 const debugStatus = ref<DebugStatus | null>(null);
@@ -522,12 +535,21 @@ async function resetFilters() {
   await loadLogs();
 }
 
+async function changeSelectedDevice() {
+  await refreshSelectedDevice();
+}
+
 async function loadInitialData() {
   isLoading.value = true;
   pageError.value = '';
   try {
     devices.value = await api<Device[]>('/devices');
-    selectedDeviceId.value = devices.value[0]?.id ?? '';
+    const requestedId = typeof route.query.deviceId === 'string' ? route.query.deviceId : '';
+    selectedDeviceId.value =
+      devices.value.find((device) => device.id === requestedId)?.id ??
+      devices.value.find((device) => device.connectionStatus === 'ONLINE')?.id ??
+      devices.value[0]?.id ??
+      '';
     if (selectedDeviceId.value) {
       await Promise.all([loadDebug(), loadLogs(false)]);
     }

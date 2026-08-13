@@ -18,7 +18,7 @@ import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { IotIngestService } from './iot-ingest.service';
 
 describe('IotIngestService', () => {
-  const topicPrefix = 'iot/dev/devices';
+  const topicPrefix = 'iot/v1/dev/devices';
 
   beforeEach(() => {
     process.env.AWS_IOT_TOPIC_PREFIX = topicPrefix;
@@ -108,6 +108,28 @@ describe('IotIngestService', () => {
         hardwareUid: '00112233445566778899AABB'
       })
     );
+  });
+
+  it('uses the authenticated OTA image version reported by firmware', async () => {
+    const { service, store } = createService();
+
+    await service.ingest({
+      topic: `${topicPrefix}/stm32-versioned/status`,
+      payload: {
+        state: 'online',
+        firmwareVersion: '12',
+        appVersion: '0.1.0',
+        provisioning: {
+          state: 'UNPROVISIONED',
+          credentialState: 'EMPTY',
+          hardwareUid: '00112233445566778899AACD'
+        }
+      }
+    });
+
+    expect(
+      store.devices.find((entry) => entry.deviceId === 'stm32-versioned')?.firmwareVersion
+    ).toBe('12');
   });
 
   it('tracks the persistent credential rotation state reported by the device', async () => {
@@ -434,6 +456,42 @@ describe('IotIngestService', () => {
     );
   });
 
+  it('deduplicates a replayed offline sample and preserves its measurement time', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const telemetryCount = store.telemetry.length;
+    const topic = `${topicPrefix}/stm32-offline/telemetry`;
+    const payload = {
+      schemaVersion: 3,
+      sampleId: 'tlm-1234abcd-00000001',
+      replayed: true,
+      ts: 1_783_281_860,
+      measurements: [
+        { slot: 0, metric: 'temperature', value: 23.75, unit: 'degC', quality: 'GOOD' },
+        { slot: 1, metric: 'voltage', value: 3.3, unit: 'V', quality: 'GOOD' }
+      ]
+    };
+
+    const first = await service.ingest({
+      topic,
+      payload,
+      receivedAt: '2026-08-13T12:00:00.000Z'
+    });
+    const second = await service.ingest({
+      topic,
+      payload,
+      receivedAt: '2026-08-13T12:01:00.000Z'
+    });
+
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32-offline')!;
+    const records = store.telemetry.slice(telemetryCount);
+    expect(first).toMatchObject({ accepted: true, duplicate: false, inserted: 2 });
+    expect(second).toMatchObject({ accepted: true, duplicate: true, inserted: 0 });
+    expect(records).toHaveLength(2);
+    expect(records.every((record) => record.recordedAt === '2026-07-05T20:04:20.000Z')).toBe(true);
+    expect(device.lastSeenAt).toBe('2026-08-13T12:01:00.000Z');
+  });
+
   it('persists telemetry samples when Prisma mode is enabled', async () => {
     const prisma = createPrismaMock();
     const { service, store, realtime } = createService(prisma);
@@ -504,6 +562,17 @@ describe('IotIngestService', () => {
           temperature: 'not-a-number',
           status: 'online'
         }
+      })
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects an invalid telemetry sample id instead of bypassing deduplication', async () => {
+    const { service } = createService();
+
+    await expect(
+      service.ingest({
+        topic: `${topicPrefix}/stm32-bad-sample/telemetry`,
+        payload: { sampleId: 'invalid sample id', temperature: 21.5 }
       })
     ).rejects.toBeInstanceOf(BadRequestException);
   });
@@ -728,6 +797,44 @@ describe('IotIngestService', () => {
       'iot.command.result',
       expect.objectContaining({ commandId: 'cmd-test-result-1', status: CommandStatus.Acked })
     );
+  });
+
+  it('does not duplicate the audit event when STM replays a persisted command result', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const user = store.users[0];
+    const commandId = 'cmd-persistent-replay-1';
+    store.commands.push({
+      id: 'command-persistent-replay-1',
+      commandId,
+      deviceId: device.id,
+      type: 'set_led',
+      value: true,
+      topic: `${topicPrefix}/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: user.id,
+      requestedAt: '2026-08-13T12:00:00.000Z'
+    });
+    const message = {
+      topic: `${topicPrefix}/${device.deviceId}/cmd/result`,
+      payload: {
+        deviceId: device.deviceId,
+        commandId,
+        status: 'ACKED',
+        message: 'LED switched on',
+        executedAt: 1_786_622_400
+      },
+      receivedAt: '2026-08-13T12:00:01.000Z'
+    };
+
+    await service.ingest(message);
+    await service.ingest({ ...message, receivedAt: '2026-08-13T12:01:00.000Z' });
+
+    expect(
+      store.events.filter((event) => event.id.includes(`command-result:${commandId}`))
+    ).toHaveLength(1);
   });
 
   it('marks credential rotation as requested after the STM32 acknowledges the command', async () => {

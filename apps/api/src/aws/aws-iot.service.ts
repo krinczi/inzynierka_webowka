@@ -23,7 +23,7 @@ import { connect, type IClientOptions, type MqttClient } from 'mqtt';
 export class AwsIotService {
   readonly region = process.env.AWS_IOT_REGION ?? process.env.AWS_REGION ?? 'eu-central-1';
   readonly iotEndpoint = process.env.AWS_IOT_ENDPOINT ?? '';
-  readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/dev/devices';
+  readonly topicPrefix = process.env.AWS_IOT_TOPIC_PREFIX ?? 'iot/v1/dev/devices';
   readonly configurationShadowName = process.env.AWS_IOT_CONFIG_SHADOW_NAME ?? 'config';
   readonly mqttClientId =
     process.env.AWS_IOT_API_CLIENT_ID ?? `${process.env.AWS_IOT_CLIENT_ID ?? 'iot-manager'}-api`;
@@ -52,7 +52,9 @@ export class AwsIotService {
       iotEndpointConfigured: Boolean(this.iotEndpoint),
       topicPrefix: this.topicPrefix,
       configurationShadowName: this.configurationShadowName,
-      mqttCertConfigured: Boolean(process.env.AWS_IOT_CERT_PATH && process.env.AWS_IOT_KEY_PATH),
+      mqttCertConfigured: Boolean(
+        this.mqttCredentialPath('CERT') && this.mqttCredentialPath('KEY')
+      ),
       firmwareBucketConfigured: Boolean(this.firmwareBucket),
       firmwareDistributionConfigured: this.isFirmwareDistributionConfigured(),
       telemetryQueueConfigured: Boolean(this.telemetryQueueUrl),
@@ -551,12 +553,14 @@ export class AwsIotService {
   }
 
   private mqttOptions(): IClientOptions {
-    const cert = this.fileFromEnv('AWS_IOT_CERT_PATH');
-    const key = this.fileFromEnv('AWS_IOT_KEY_PATH');
-    const ca = this.fileFromEnv('AWS_IOT_CA_PATH');
+    const cert = this.fileFromPath(this.mqttCredentialPath('CERT'));
+    const key = this.fileFromPath(this.mqttCredentialPath('KEY'));
+    const ca = this.fileFromPath(this.mqttCredentialPath('CA'));
 
     if (!cert || !key) {
-      throw new Error('Set AWS_IOT_CERT_PATH and AWS_IOT_KEY_PATH to publish MQTT commands.');
+      throw new Error(
+        'Set AWS_IOT_API_CERT_PATH and AWS_IOT_API_KEY_PATH (or their shared AWS_IOT equivalents) to publish MQTT commands.'
+      );
     }
 
     return {
@@ -572,8 +576,11 @@ export class AwsIotService {
     };
   }
 
-  private fileFromEnv(envName: string) {
-    const filePath = process.env[envName];
+  private mqttCredentialPath(kind: 'CERT' | 'KEY' | 'CA') {
+    return process.env[`AWS_IOT_API_${kind}_PATH`] ?? process.env[`AWS_IOT_${kind}_PATH`];
+  }
+
+  private fileFromPath(filePath: string | undefined) {
     if (!filePath) {
       return undefined;
     }

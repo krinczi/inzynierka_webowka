@@ -9,7 +9,7 @@ import { RealtimeGateway } from '../messaging/realtime.gateway';
 import { ConfigurationService } from './configuration.service';
 
 describe('configuration Device Shadow integration', () => {
-  const topicPrefix = 'iot/dev/devices';
+  const topicPrefix = 'iot/v1/dev/devices';
   const shadowName = 'config';
 
   beforeEach(() => {

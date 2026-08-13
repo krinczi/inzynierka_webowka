@@ -1,9 +1,10 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import { ConfigurationSyncStatus } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { ConfigurationService } from './configuration.service';
 
 describe('ConfigurationService', () => {
@@ -189,6 +190,26 @@ describe('ConfigurationService', () => {
         { sub: user.id, email: user.email, systemRole: user.systemRole }
       )
     ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();
+  });
+
+  it('does not publish for an in-memory device missing from the Prisma database', async () => {
+    const device = store.devices[0];
+    const user = store.users[0];
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(true),
+      device: { findUnique: vi.fn().mockResolvedValue(null) }
+    } as unknown as PrismaService;
+    service = new ConfigurationService(store, devicesService, awsIotService, prisma);
+
+    await expect(
+      service.update(device.id, device.configuration.desired, {
+        sub: user.id,
+        email: user.email,
+        systemRole: user.systemRole
+      })
+    ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();
   });

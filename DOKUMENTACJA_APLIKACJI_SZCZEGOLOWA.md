@@ -172,7 +172,7 @@ klikniecie operatora
   -> kontrola JWT i roli per urzadzenie
   -> DevicesService tworzy commandId i payload
   -> AwsIotService laczy sie po MQTT TLS/mTLS
-  -> publish QoS 1 do iot/dev/devices/{deviceId}/cmd
+  -> publish QoS 1 do iot/v1/dev/devices/{deviceId}/cmd
   -> AWS IoT Core
   -> STM32 subskrybuje topic i wykonuje komende
 ```
@@ -463,7 +463,7 @@ Pliki certyfikatu i klucza sa odczytywane dopiero lokalnie podczas startu proces
 Domyslny prefix aplikacji:
 
 ```text
-iot/dev/devices
+iot/v1/dev/devices
 ```
 
 Nazwa konkretnego urzadzenia wynika z `deviceId`, na przyklad `stm32-001`.
@@ -471,19 +471,19 @@ Nazwa konkretnego urzadzenia wynika z `deviceId`, na przyklad `stm32-001`.
 #### Wiadomosci publikowane przez STM32
 
 ```text
-iot/dev/devices/{deviceId}/status
-iot/dev/devices/{deviceId}/telemetry
-iot/dev/devices/{deviceId}/alerts
-iot/dev/devices/{deviceId}/diagnostics
+iot/v1/dev/devices/{deviceId}/status
+iot/v1/dev/devices/{deviceId}/telemetry
+iot/v1/dev/devices/{deviceId}/alerts
+iot/v1/dev/devices/{deviceId}/diagnostics
 ```
 
-Worker subskrybuje wildcardy `iot/dev/devices/+/...` dla powyzszych kanalow oraz
+Worker subskrybuje wildcardy `iot/v1/dev/devices/+/...` dla powyzszych kanalow oraz
 `$aws/things/+/shadow/name/config/update/documents` dla konfiguracji raportowanej.
 
 #### Wiadomosci publikowane przez aplikacje
 
 ```text
-iot/dev/devices/{deviceId}/cmd
+iot/v1/dev/devices/{deviceId}/cmd
 $aws/things/{deviceId}/shadow/name/config/update
 $aws/things/{deviceId}/jobs/...
 ```
@@ -503,7 +503,7 @@ Kazdy topic jest walidowany. Topic musi zaczynac sie poprawnym prefiksem, zawier
 Topic:
 
 ```text
-iot/dev/devices/{deviceId}/status
+iot/v1/dev/devices/{deviceId}/status
 ```
 
 Przyklad:
@@ -525,7 +525,7 @@ Efekt: tworzy urzadzenie, jezeli jeszcze nie istnieje; aktualizuje `lastSeenAt`,
 Topic:
 
 ```text
-iot/dev/devices/{deviceId}/telemetry
+iot/v1/dev/devices/{deviceId}/telemetry
 ```
 
 Przyklad:
@@ -561,7 +561,7 @@ Efekt: powstaje od 1 do 5 rekordow Telemetry, urzadzenie staje sie online, dane 
 Topic:
 
 ```text
-iot/dev/devices/{deviceId}/alerts
+iot/v1/dev/devices/{deviceId}/alerts
 ```
 
 Przyklad:
@@ -583,7 +583,7 @@ Mapowanie severity: `critical`/`error` -> CRITICAL, `alarm` -> ALARM, `warning`/
 Topic:
 
 ```text
-iot/dev/devices/{deviceId}/diagnostics
+iot/v1/dev/devices/{deviceId}/diagnostics
 ```
 
 Przyklad:
@@ -614,7 +614,7 @@ Parser wymaga kompletnej koperty kontraktu v1: `schemaVersion`, `requestVersion`
 Topic:
 
 ```text
-iot/dev/devices/{deviceId}/jobs/result
+iot/v1/dev/devices/{deviceId}/jobs/result
 ```
 
 Payload moze zawierac `jobId`, `status`, `progressPercent`, `integrityStatus` i `message`. Gdy job o identyfikatorze istnieje w store, aktualizowany jest jego status, postep, integralnosc i historia; frontend dostaje `iot.job.result`.
@@ -637,7 +637,7 @@ Endpoint komendy buduje payload:
 Przyklad LED ON:
 
 ```text
-topic: iot/dev/devices/stm32-001/cmd
+topic: iot/v1/dev/devices/stm32-001/cmd
 payload: {"commandId":"cmd-test-1","type":"set_led","value":true,"requestedAt":1780000000}
 ```
 
@@ -650,7 +650,7 @@ API zapisuje historie komendy z `commandId`, typem, wartoscia, topicem, flaga `s
 Nalezy dodac subskrypcje:
 
 ```text
-iot/dev/devices/+/cmd/result
+iot/v1/dev/devices/+/cmd/result
 ```
 
 oraz payload w rodzaju:
@@ -980,7 +980,7 @@ Wszelkie ostrzezenie Prettier blokuje workflow, dlatego po zmianach kodu nalezy 
 
 ### 16.4. Komenda LED
 
-1. W AWS MQTT Test Client zasubskrybowac `iot/dev/devices/+/cmd`.
+1. W AWS MQTT Test Client zasubskrybowac `iot/v1/dev/devices/+/cmd`.
 2. Wejsc w szczegoly tego samego urzadzenia w aplikacji.
 3. Kliknac `LED on`.
 4. Sprawdzic log API `AWS IoT MQTT message published`.
@@ -1194,22 +1194,22 @@ deviceId = stm32h753zi-dev-01
 Topic bazowy:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01
+iot/v1/dev/devices/stm32h753zi-dev-01
 ```
 
 STM32 publikuje docelowo:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/status
-iot/dev/devices/stm32h753zi-dev-01/telemetry
-iot/dev/devices/stm32h753zi-dev-01/alerts
-iot/dev/devices/stm32h753zi-dev-01/diagnostics
+iot/v1/dev/devices/stm32h753zi-dev-01/status
+iot/v1/dev/devices/stm32h753zi-dev-01/telemetry
+iot/v1/dev/devices/stm32h753zi-dev-01/alerts
+iot/v1/dev/devices/stm32h753zi-dev-01/diagnostics
 ```
 
 STM32 subskrybuje:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/cmd
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd
 $aws/things/stm32h753zi-dev-01/shadow/name/config/get/accepted
 $aws/things/stm32h753zi-dev-01/shadow/name/config/get/rejected
 $aws/things/stm32h753zi-dev-01/shadow/name/config/update/delta
@@ -1221,8 +1221,8 @@ $aws/things/stm32h753zi-dev-01/jobs/...
 W obecnym tescie potwierdzone sa co najmniej:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/status
-iot/dev/devices/stm32h753zi-dev-01/cmd
+iot/v1/dev/devices/stm32h753zi-dev-01/status
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd
 ```
 
 ### 21.6. Aktualny payload publikowany przez STM32
@@ -1296,7 +1296,7 @@ Wazne jest, aby aplikacja otrzymywala poprawny JSON i zapisywala go jako dane re
 Firmware subskrybuje topic:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/cmd
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd
 ```
 
 Obecnie testowana komenda:
@@ -1324,7 +1324,7 @@ Do dopisania po stronie STM32 pozostaje formalny topic odpowiedzi `cmd/result`.
 Nastepny krok po stronie firmware to publikacja wyniku komendy:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/cmd/result
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd/result
 ```
 
 Przykladowy payload:

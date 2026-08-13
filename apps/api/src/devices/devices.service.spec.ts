@@ -75,7 +75,7 @@ describe('DevicesService', () => {
     const awsIotService = {
       publishCommand: vi.fn().mockResolvedValue({
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/cmd`,
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`,
         payload: { type: 'set_led', value: true }
       })
     } as unknown as AwsIotService;
@@ -104,7 +104,7 @@ describe('DevicesService', () => {
       commandId: 'cmd-test-1',
       deviceId: device.deviceId,
       sentToAws: true,
-      topic: `iot/dev/devices/${device.deviceId}/cmd`
+      topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
     });
     expect(store.commands).toEqual([
       expect.objectContaining({
@@ -140,7 +140,7 @@ describe('DevicesService', () => {
     const awsIotService = {
       publishCommand: vi.fn().mockResolvedValue({
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/cmd`
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
       })
     } as unknown as AwsIotService;
     const service = new DevicesService(store, awsIotService);
@@ -207,7 +207,7 @@ describe('DevicesService', () => {
     const awsIotService = {
       publishCommand: vi.fn().mockResolvedValue({
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/cmd`
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
       })
     } as unknown as AwsIotService;
     const service = new DevicesService(store, awsIotService);
@@ -251,7 +251,7 @@ describe('DevicesService', () => {
     const awsIotService = {
       publishCommand: vi.fn().mockResolvedValue({
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/cmd`
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
       })
     } as unknown as AwsIotService;
     const service = new DevicesService(store, awsIotService);
@@ -552,7 +552,7 @@ describe('DevicesService', () => {
     const awsIotService = {
       publishCommand: vi.fn().mockResolvedValue({
         sentToAws: true,
-        topic: `iot/dev/devices/${device.deviceId}/cmd`,
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`,
         payload: {}
       }),
       disableProvisioningIdentity: vi.fn().mockResolvedValue({ disabled: true }),
@@ -661,7 +661,7 @@ describe('DevicesService', () => {
     const awsIotService = createAwsIotServiceMock();
     vi.mocked(awsIotService.publishCommand).mockResolvedValue({
       sentToAws: true,
-      topic: `iot/dev/devices/${device.deviceId}/cmd`,
+      topic: `iot/v1/dev/devices/${device.deviceId}/cmd`,
       payload: {}
     });
     const service = new DevicesService(store, awsIotService);

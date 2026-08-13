@@ -18,12 +18,12 @@ frontend -> backend -> AWS IoT MQTT -> STM32H753
 
 - Worker MQTT over TLS na porcie 8883.
 - Subskrypcje wildcard:
-  - `iot/dev/devices/+/status`
-  - `iot/dev/devices/+/telemetry`
-  - `iot/dev/devices/+/alerts`
-  - `iot/dev/devices/+/diagnostics`
-  - `iot/dev/devices/+/config/reported`
-  - `iot/dev/devices/+/jobs/result`
+  - `iot/v1/dev/devices/+/status`
+  - `iot/v1/dev/devices/+/telemetry`
+  - `iot/v1/dev/devices/+/alerts`
+  - `iot/v1/dev/devices/+/diagnostics`
+  - `iot/v1/dev/devices/+/config/reported`
+  - `iot/v1/dev/devices/+/jobs/result`
 - Backend endpoint ingest:
   - `POST /api/iot-ingest/messages`
 - Zapis do obecnego `MockDataStore` oraz w trybie `APP_DATA_MODE=prisma` do PostgreSQL:
@@ -45,7 +45,7 @@ frontend -> backend -> AWS IoT MQTT -> STM32H753
 AWS_IOT_REGION=eu-north-1
 AWS_IOT_ENDPOINT=apwdkvowp9mdd-ats.iot.eu-north-1.amazonaws.com
 AWS_IOT_CLIENT_ID=iot-manager-worker-dev
-AWS_IOT_TOPIC_PREFIX=iot/dev/devices
+AWS_IOT_TOPIC_PREFIX=iot/v1/dev/devices
 AWS_IOT_CERT_PATH=C:\path\to\worker-certificate.pem.crt
 AWS_IOT_KEY_PATH=C:\path\to\worker-private.pem.key
 AWS_IOT_CA_PATH=C:\path\to\AmazonRootCA1.pem
@@ -61,20 +61,20 @@ Certyfikat, private key i root CA nie moga byc commitowane do repozytorium.
 STM32 publikuje:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/status
-iot/dev/devices/stm32h753zi-dev-01/telemetry
-iot/dev/devices/stm32h753zi-dev-01/alerts
-iot/dev/devices/stm32h753zi-dev-01/diagnostics
-iot/dev/devices/stm32h753zi-dev-01/config/reported
-iot/dev/devices/stm32h753zi-dev-01/jobs/result
+iot/v1/dev/devices/stm32h753zi-dev-01/status
+iot/v1/dev/devices/stm32h753zi-dev-01/telemetry
+iot/v1/dev/devices/stm32h753zi-dev-01/alerts
+iot/v1/dev/devices/stm32h753zi-dev-01/diagnostics
+iot/v1/dev/devices/stm32h753zi-dev-01/config/reported
+iot/v1/dev/devices/stm32h753zi-dev-01/jobs/result
 ```
 
 Backend publikuje:
 
 ```text
-iot/dev/devices/stm32h753zi-dev-01/cmd
-iot/dev/devices/stm32h753zi-dev-01/config/desired
-iot/dev/devices/stm32h753zi-dev-01/jobs
+iot/v1/dev/devices/stm32h753zi-dev-01/cmd
+iot/v1/dev/devices/stm32h753zi-dev-01/config/desired
+iot/v1/dev/devices/stm32h753zi-dev-01/jobs
 ```
 
 ## Test statusu
@@ -161,7 +161,7 @@ Backend wysyla:
 Na topic:
 
 ```text
-iot/dev/devices/{deviceId}/cmd
+iot/v1/dev/devices/{deviceId}/cmd
 ```
 
 ## Uruchomienie
