@@ -18,10 +18,12 @@ import {
   DeviceRecord,
   DiagnosticLogRecord,
   EventRecord,
+  EventTransitionRecord,
   EventSeverity,
   EventStatus,
   FirmwareIntegrityStatus,
   FirmwareRecord,
+  FirmwareReleaseStatus,
   FirmwareStorageStatus,
   JobHistoryRecord,
   JobRecord,
@@ -44,6 +46,7 @@ export class MockDataStore {
   assignments: DeviceAssignmentRecord[] = [];
   telemetry: TelemetryRecord[] = [];
   events: EventRecord[] = [];
+  eventTransitions: EventTransitionRecord[] = [];
   diagnosticLogs: DiagnosticLogRecord[] = [];
   commands: CommandRecord[] = [];
   configurationHistory: ConfigurationHistoryRecord[] = [];
@@ -153,6 +156,14 @@ export class MockDataStore {
         credentialRetirementError: null,
         credentialRetirementUpdatedAt: null,
         credentialRetiredAt: null,
+        decommissionedAt: null,
+        decommissionReason: null,
+        decommissionCloudOnly: false,
+        recommissionedAt: null,
+        recommissionChallengeHash: null,
+        recommissionChallengeExpiresAt: null,
+        recommissionChallengeCreatedByUserId: null,
+        recommissionChallengeConsumedAt: null,
         configuration: {
           desired: defaultConfig,
           reported: defaultConfig
@@ -197,6 +208,14 @@ export class MockDataStore {
         credentialRetirementError: null,
         credentialRetirementUpdatedAt: null,
         credentialRetiredAt: null,
+        decommissionedAt: null,
+        decommissionReason: null,
+        decommissionCloudOnly: false,
+        recommissionedAt: null,
+        recommissionChallengeHash: null,
+        recommissionChallengeExpiresAt: null,
+        recommissionChallengeCreatedByUserId: null,
+        recommissionChallengeConsumedAt: null,
         configuration: {
           desired: {
             ...defaultConfig,
@@ -322,6 +341,8 @@ export class MockDataStore {
       version: device.configurationVersion,
       desired: device.configuration.desired,
       changedByUserId: adminId,
+      changeReason: 'Konfiguracja początkowa środowiska demonstracyjnego.',
+      restoredFromVersion: null,
       createdAt: device.updatedAt
     }));
 
@@ -373,6 +394,9 @@ export class MockDataStore {
         signingKeyFingerprint: 'be183920037d48464c18291a2174776f74420c8c0c1ba764b0de9e35bd7dab67',
         s3Key: 'firmware/stm32h753/v1/inzynierkastm-v1.ota.bin',
         storageStatus: FirmwareStorageStatus.Uploaded,
+        releaseStatus: FirmwareReleaseStatus.Active,
+        deprecatedAt: null,
+        deprecatedByUserId: null,
         createdAt: iso(60)
       }
     ];
@@ -392,6 +416,7 @@ export class MockDataStore {
       assignments,
       telemetry,
       events,
+      eventTransitions,
       diagnosticLogs,
       commands,
       configurationHistory,
@@ -410,6 +435,10 @@ export class MockDataStore {
       this.prisma.event.findMany({
         orderBy: { createdAt: 'desc' },
         take: 2_000
+      }),
+      this.prisma.eventTransition.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 5_000
       }),
       this.prisma.diagnosticLog.findMany({
         orderBy: { createdAt: 'desc' },
@@ -451,6 +480,7 @@ export class MockDataStore {
     this.assignments = [];
     this.telemetry = [];
     this.events = [];
+    this.eventTransitions = [];
     this.diagnosticLogs = [];
     this.commands = [];
     this.configurationHistory = [];
@@ -519,6 +549,14 @@ export class MockDataStore {
         credentialRetirementError: device.credentialRetirementError ?? null,
         credentialRetirementUpdatedAt: this.isoOrNull(device.credentialRetirementUpdatedAt),
         credentialRetiredAt: this.isoOrNull(device.credentialRetiredAt),
+        decommissionedAt: this.isoOrNull(device.decommissionedAt),
+        decommissionReason: device.decommissionReason ?? null,
+        decommissionCloudOnly: device.decommissionCloudOnly ?? false,
+        recommissionedAt: this.isoOrNull(device.recommissionedAt),
+        recommissionChallengeHash: device.recommissionChallengeHash ?? null,
+        recommissionChallengeExpiresAt: this.isoOrNull(device.recommissionChallengeExpiresAt),
+        recommissionChallengeCreatedByUserId: device.recommissionChallengeCreatedByUserId ?? null,
+        recommissionChallengeConsumedAt: this.isoOrNull(device.recommissionChallengeConsumedAt),
         configuration: {
           desired: this.configurationFromValue(device.configurationDesired),
           reported: this.configurationFromValue(device.configurationReported)
@@ -566,7 +604,22 @@ export class MockDataStore {
         status: event.status as EventStatus,
         acknowledgedByUserId: event.acknowledgedByUserId ?? undefined,
         acknowledgedAt: this.isoOrUndefined(event.acknowledgedAt),
+        resolvedByUserId: event.resolvedByUserId ?? undefined,
+        resolvedAt: this.isoOrUndefined(event.resolvedAt),
+        reopenedByUserId: event.reopenedByUserId ?? undefined,
+        reopenedAt: this.isoOrUndefined(event.reopenedAt),
         createdAt: event.createdAt.toISOString()
+      }))
+    );
+    this.upsertById(
+      this.eventTransitions,
+      eventTransitions.map((transition) => ({
+        id: transition.id,
+        eventId: transition.eventId,
+        fromStatus: (transition.fromStatus as EventStatus | null) ?? null,
+        toStatus: transition.toStatus as EventStatus,
+        actorUserId: transition.actorUserId ?? null,
+        createdAt: transition.createdAt.toISOString()
       }))
     );
     this.upsertById(
@@ -604,6 +657,8 @@ export class MockDataStore {
         version: entry.version,
         desired: this.configurationFromValue(entry.desired),
         changedByUserId: entry.changedByUserId,
+        changeReason: entry.changeReason ?? null,
+        restoredFromVersion: entry.restoredFromVersion ?? null,
         createdAt: entry.createdAt.toISOString()
       }))
     );
@@ -619,7 +674,15 @@ export class MockDataStore {
         attempts: token.attempts,
         lastAttemptAt: this.isoOrNull(token.lastAttemptAt),
         nextAttemptAt: this.isoOrNull(token.nextAttemptAt),
+        activationCommandId: token.activationCommandId ?? null,
+        activationStartedAt: this.isoOrNull(token.activationStartedAt),
+        activationHardwareUid: token.activationHardwareUid ?? null,
         consumedAt: this.isoOrNull(token.consumedAt),
+        revokedAt: this.isoOrNull(token.revokedAt),
+        revokedByUserId: token.revokedByUserId ?? null,
+        revocationCommandId: token.revocationCommandId ?? null,
+        revocationStartedAt: this.isoOrNull(token.revocationStartedAt),
+        revocationCompletedAt: this.isoOrNull(token.revocationCompletedAt),
         createdByUserId: token.createdByUserId,
         createdAt: token.createdAt.toISOString()
       }))
@@ -633,6 +696,8 @@ export class MockDataStore {
         status: job.status as JobStatus,
         progressPercent: job.progressPercent,
         firmwareId: job.firmwareId ?? undefined,
+        rollbackAuthorized: job.rollbackAuthorized,
+        rollbackFromVersion: job.rollbackFromVersion ?? undefined,
         awsJobId: job.awsJobId ?? undefined,
         otaPhase: job.otaPhase ?? undefined,
         s3Key: job.s3Key ?? undefined,
@@ -668,6 +733,11 @@ export class MockDataStore {
         signingKeyFingerprint: entry.signingKeyFingerprint || 'legacy-unverified',
         s3Key: entry.s3Key ?? undefined,
         storageStatus: entry.storageStatus as FirmwareStorageStatus,
+        releaseStatus:
+          (entry.releaseStatus as FirmwareReleaseStatus | undefined) ??
+          FirmwareReleaseStatus.Active,
+        deprecatedAt: this.isoOrNull(entry.deprecatedAt),
+        deprecatedByUserId: entry.deprecatedByUserId ?? null,
         createdAt: entry.createdAt.toISOString()
       }))
     );

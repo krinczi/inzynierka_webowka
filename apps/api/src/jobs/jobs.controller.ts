@@ -4,6 +4,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { SessionUser } from '../common/types';
 import { CreateJobDto } from './dto/create-job.dto';
+import { CreateRollbackJobDto } from './dto/create-rollback-job.dto';
 import { JobsFilterDto } from './dto/jobs-filter.dto';
 import { JobsService } from './jobs.service';
 
@@ -24,6 +25,11 @@ export class JobsController {
     return this.jobsService.create(dto, user);
   }
 
+  @Post('rollback')
+  rollback(@Body() dto: CreateRollbackJobDto, @CurrentUser() user: SessionUser) {
+    return this.jobsService.createRollback(dto, user);
+  }
+
   @Get(':id')
   details(@Param('id') id: string, @CurrentUser() user: SessionUser) {
     return this.jobsService.details(id, user);
@@ -37,5 +43,10 @@ export class JobsController {
   @Post(':id/refresh')
   refresh(@Param('id') id: string, @CurrentUser() user: SessionUser) {
     return this.jobsService.refresh(id, user);
+  }
+
+  @Post(':id/cancel')
+  cancel(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.jobsService.cancel(id, user);
   }
 }

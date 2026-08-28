@@ -109,6 +109,31 @@
       </div>
       <p v-else class="empty-state">Urządzenie nie ma aktywnej aktualizacji.</p>
 
+      <div class="manual-rollback-card">
+        <div>
+          <strong>Ręczny powrót do poprzedniego obrazu</strong>
+          <p class="muted">
+            Bootloader uruchomi wyłącznie podpisany obraz zachowany w drugim slocie. Operacja jest
+            dostępna, gdy polityka <code>allowRollback</code> jest włączona.
+          </p>
+        </div>
+        <label class="device-decommission-confirm">
+          <input v-model="rollbackConfirmed" type="checkbox" />
+          <span>Potwierdzam kontrolowany restart i powrót do poprzedniej wersji firmware.</span>
+        </label>
+        <button
+          class="secondary-button"
+          type="button"
+          :disabled="!canRollback || rollbackPending"
+          @click="rollbackFirmware"
+        >
+          <i :class="rollbackPending ? 'pi pi-spin pi-spinner' : 'pi pi-history'" />
+          {{ rollbackPending ? 'Planowanie…' : 'Uruchom rollback' }}
+        </button>
+        <p v-if="rollbackResult" class="metric-chip">{{ rollbackResult }}</p>
+        <p v-if="rollbackError" class="error-box">{{ rollbackError }}</p>
+      </div>
+
       <table v-if="device.recentJobs?.length" class="data-table">
         <thead>
           <tr>
@@ -139,7 +164,7 @@
           <button
             class="secondary-button"
             type="button"
-            :disabled="commandSending"
+            :disabled="commandSending || !canSendDeviceCommands"
             @click="sendLedCommand(false)"
           >
             <i class="pi pi-power-off" />
@@ -148,7 +173,7 @@
           <button
             class="primary-button"
             type="button"
-            :disabled="commandSending"
+            :disabled="commandSending || !canSendDeviceCommands"
             @click="sendLedCommand(true)"
           >
             <i class="pi pi-bolt" />
@@ -156,6 +181,9 @@
           </button>
         </div>
       </div>
+      <p v-if="device && !canSendDeviceCommands" class="error-box">
+        Urządzenie jest offline. Komendy zostaną odblokowane po odebraniu świeżego statusu MQTT.
+      </p>
       <p v-if="commandResult" class="metric-chip">
         {{ commandResult }}
       </p>
@@ -170,7 +198,7 @@
             min="30"
             max="1800"
             step="1"
-            :disabled="commandSending"
+            :disabled="commandSending || !canSendDeviceCommands"
           />
         </label>
       </div>
@@ -178,7 +206,7 @@
         <button
           class="primary-button"
           type="button"
-          :disabled="commandSending"
+          :disabled="commandSending || !canSendDeviceCommands"
           @click="startInteractionMode"
         >
           <i class="pi pi-play" />
@@ -187,7 +215,7 @@
         <button
           class="secondary-button"
           type="button"
-          :disabled="commandSending"
+          :disabled="commandSending || !canSendDeviceCommands"
           @click="stopInteractionMode"
         >
           <i class="pi pi-stop" />
@@ -196,7 +224,7 @@
         <button
           class="secondary-button"
           type="button"
-          :disabled="commandSending"
+          :disabled="commandSending || !canSendDeviceCommands"
           @click="refreshInteractionStatus"
         >
           <i class="pi pi-refresh" />
@@ -321,6 +349,49 @@
             wymaga osobnej, kontrolowanej procedury serwisowej.
           </p>
         </div>
+      </div>
+
+      <div v-if="device.status === 'DECOMMISSIONED'" class="device-recommission-card">
+        <div>
+          <strong>Ponowne dopuszczenie urządzenia</strong>
+          <p class="muted">
+            Włącza UID w allowliście i przygotowuje urządzenie do nowego automatycznego
+            provisioningu. Wymaga wcześniejszego lokalnego resetu poświadczeń.
+          </p>
+        </div>
+        <label>
+          Powód ponownego uruchomienia
+          <input v-model.trim="recommissionReason" maxlength="240" />
+        </label>
+        <label>
+          Wpisz Device ID
+          <input v-model.trim="recommissionDeviceId" :placeholder="device.deviceId" />
+        </label>
+        <button class="secondary-button" type="button" @click="createRecommissionChallenge">
+          <i class="pi pi-key" /> Wygeneruj jednorazowy challenge
+        </button>
+        <label>
+          Jednorazowy challenge
+          <input v-model.trim="recommissionChallenge" placeholder="RCM-…" autocomplete="off" />
+        </label>
+        <p v-if="recommissionChallengeExpiresAt" class="muted">
+          Kod jest ważny do
+          {{ new Date(recommissionChallengeExpiresAt).toLocaleTimeString('pl-PL') }}.
+        </p>
+        <label class="device-decommission-confirm">
+          <input v-model="recommissionResetConfirmed" type="checkbox" />
+          <span>Potwierdzam, że lokalne unikalne poświadczenia zostały usunięte.</span>
+        </label>
+        <button
+          class="primary-button"
+          type="button"
+          :disabled="!canRecommission || recommissionPending"
+          @click="recommissionDevice"
+        >
+          <i :class="recommissionPending ? 'pi pi-spin pi-spinner' : 'pi pi-unlock'" />
+          {{ recommissionPending ? 'Przywracanie…' : 'Dopuść do provisioningu' }}
+        </button>
+        <p v-if="recommissionError" class="error-box">{{ recommissionError }}</p>
       </div>
 
       <template v-else>
@@ -459,6 +530,45 @@ const decommissionPending = ref(false);
 const decommissionError = ref('');
 const decommissionResult = ref('');
 const decommissionCloudOnly = ref(false);
+const rollbackConfirmed = ref(false);
+const rollbackPending = ref(false);
+const rollbackResult = ref('');
+const rollbackError = ref('');
+const recommissionReason = ref('');
+const recommissionDeviceId = ref('');
+const recommissionResetConfirmed = ref(false);
+const recommissionPending = ref(false);
+const recommissionError = ref('');
+const recommissionChallenge = ref('');
+const recommissionChallengeExpiresAt = ref('');
+const canSendDeviceCommands = computed(() => {
+  const current = device.value;
+  return Boolean(
+    current?.status === 'ACTIVE' && current.connectionStatus === 'ONLINE' && current.awsIotConnected
+  );
+});
+const canRollback = computed(() => {
+  const current = device.value;
+  return Boolean(
+    current?.hardwareUid &&
+    current.configuration?.desired?.firmware?.allowRollback &&
+    current.connectionStatus === 'ONLINE' &&
+    current.awsIotConnected &&
+    !current.currentJobId &&
+    rollbackConfirmed.value
+  );
+});
+const canRecommission = computed(() => {
+  const current = device.value;
+  return Boolean(
+    current?.status === 'DECOMMISSIONED' &&
+    current.hardwareUid &&
+    recommissionDeviceId.value === current.deviceId &&
+    recommissionReason.value.trim().length >= 5 &&
+    recommissionResetConfirmed.value &&
+    recommissionChallenge.value.startsWith('RCM-')
+  );
+});
 const canFactoryReset = computed(() => {
   const current = device.value;
   return Boolean(
@@ -516,6 +626,30 @@ async function stopInteractionMode() {
 
 async function refreshInteractionStatus() {
   await sendDeviceCommand('interaction.status', true);
+}
+
+async function rollbackFirmware() {
+  const current = device.value;
+  if (!current || !canRollback.value) return;
+  rollbackPending.value = true;
+  rollbackResult.value = '';
+  rollbackError.value = '';
+  try {
+    const result = await api<Record<string, any>>(`/devices/${route.params.id}/commands`, {
+      method: 'POST',
+      body: JSON.stringify({
+        type: 'firmware.rollback',
+        value: { confirm: true, hardwareUid: current.hardwareUid }
+      })
+    });
+    rollbackResult.value = `Wysłano ${result.commandId}. STM32 zweryfikuje poprzedni slot i uruchomi bootloader.`;
+    rollbackConfirmed.value = false;
+  } catch (error) {
+    rollbackError.value =
+      error instanceof Error ? error.message : 'Nie udało się zaplanować rollbacku.';
+  } finally {
+    rollbackPending.value = false;
+  }
 }
 
 async function sendDeviceCommand(type: string, value: unknown) {
@@ -597,6 +731,60 @@ async function decommissionDevice() {
   }
 }
 
+async function recommissionDevice() {
+  const current = device.value;
+  if (!current || !canRecommission.value) return;
+  recommissionPending.value = true;
+  recommissionError.value = '';
+  try {
+    await api(`/devices/${route.params.id}/recommission`, {
+      method: 'POST',
+      body: JSON.stringify({
+        confirm: true,
+        deviceId: current.deviceId,
+        hardwareUid: current.hardwareUid,
+        localResetConfirmed: true,
+        challenge: recommissionChallenge.value,
+        reason: recommissionReason.value.trim()
+      })
+    });
+    recommissionDeviceId.value = '';
+    recommissionReason.value = '';
+    recommissionResetConfirmed.value = false;
+    recommissionChallenge.value = '';
+    recommissionChallengeExpiresAt.value = '';
+    await loadDevice();
+  } catch (error) {
+    recommissionError.value =
+      error instanceof Error ? error.message : 'Nie udało się ponownie dopuścić urządzenia.';
+  } finally {
+    recommissionPending.value = false;
+  }
+}
+
+async function createRecommissionChallenge() {
+  const current = device.value;
+  if (!current?.hardwareUid || recommissionDeviceId.value !== current.deviceId) {
+    recommissionError.value = 'Najpierw wpisz poprawny Device ID.';
+    return;
+  }
+  recommissionError.value = '';
+  try {
+    const result = await api<{ challenge: string; expiresAt: string }>(
+      `/devices/${route.params.id}/recommission/challenge`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ deviceId: current.deviceId, hardwareUid: current.hardwareUid })
+      }
+    );
+    recommissionChallenge.value = result.challenge;
+    recommissionChallengeExpiresAt.value = result.expiresAt;
+  } catch (error) {
+    recommissionError.value =
+      error instanceof Error ? error.message : 'Nie udało się utworzyć challenge.';
+  }
+}
+
 function certificateHint(certificateId?: string | null) {
   return certificateId ? `•••• ${certificateId.slice(-12)}` : 'brak';
 }
@@ -607,6 +795,30 @@ function certificateHint(certificateId?: string | null) {
   display: grid;
   gap: 18px;
   border-color: color-mix(in srgb, var(--red) 24%, var(--border));
+}
+
+.manual-rollback-card,
+.device-recommission-card {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.manual-rollback-card p,
+.device-recommission-card p {
+  margin: 5px 0 0;
+}
+
+.device-recommission-card > label:not(.device-decommission-confirm) {
+  display: grid;
+  gap: 7px;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-weight: 650;
 }
 
 .device-decommission-identity {

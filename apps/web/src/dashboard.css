@@ -2,6 +2,7 @@
   display: grid;
   gap: 28px;
   width: 100%;
+  min-width: 0;
   max-width: 1580px;
   margin: 0 auto;
 }
@@ -773,10 +774,26 @@
 }
 
 @media (max-width: 620px) {
+  .dashboard-page {
+    max-width: 100%;
+    overflow: hidden;
+  }
+
   .dashboard-command {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
     min-height: auto;
     padding: 24px 20px;
     border-radius: 20px;
+    flex-direction: column;
+  }
+
+  .dashboard-command-copy,
+  .fleet-pulse-card {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .dashboard-command h2 {

@@ -1,5 +1,5 @@
 import { IsEnum, IsOptional, IsString, MinLength } from 'class-validator';
-import { ConnectionStatus, DeviceLifecycleStatus, ProvisioningStatus } from '../../common/types';
+import { DeviceLifecycleStatus } from '../../common/types';
 
 export class UpdateDeviceDto {
   @IsOptional()
@@ -10,16 +10,4 @@ export class UpdateDeviceDto {
   @IsOptional()
   @IsEnum(DeviceLifecycleStatus)
   status?: DeviceLifecycleStatus;
-
-  @IsOptional()
-  @IsEnum(ConnectionStatus)
-  connectionStatus?: ConnectionStatus;
-
-  @IsOptional()
-  @IsString()
-  firmwareVersion?: string;
-
-  @IsOptional()
-  @IsEnum(ProvisioningStatus)
-  provisioningStatus?: ProvisioningStatus;
 }

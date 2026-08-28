@@ -97,7 +97,7 @@ describe('ProvisioningService', () => {
     expect(store.provisioningTokens[0].createdByUserId).toBe(persistedUserId);
   });
 
-  it('publishes activation and consumes the token only after AWS accepts it', async () => {
+  it('publishes activation and keeps the token pending until STM confirms it', async () => {
     const { service, store, device, devicesService } = await createService();
     const created = await service.createToken({ deviceId: device.id, expiresInMinutes: 10 }, user);
 
@@ -123,7 +123,9 @@ describe('ProvisioningService', () => {
     );
     expect(store.provisioningTokens[0]).toMatchObject({
       attempts: 1,
-      consumedAt: expect.any(String)
+      activationCommandId: 'cmd-provisioning-1',
+      activationStartedAt: expect.any(String),
+      consumedAt: null
     });
     expect(result).toMatchObject({
       provisioningStatus: ProvisioningStatus.InProgress,
@@ -141,6 +143,29 @@ describe('ProvisioningService', () => {
         user
       )
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('uses a persistent distributed rate limit in Prisma mode', async () => {
+    const upsert = vi.fn().mockResolvedValue({ attempts: 11 });
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(true),
+      user: { upsert: vi.fn().mockResolvedValue({ id: user.sub }) },
+      provisioningToken: { upsert: vi.fn().mockResolvedValue({}) },
+      provisioningRateLimit: {
+        upsert,
+        deleteMany: vi.fn().mockResolvedValue({ count: 0 })
+      }
+    } as unknown as PrismaService;
+    const { service, device } = await createService(prisma);
+    const created = await service.createToken({ deviceId: device.id, expiresInMinutes: 10 }, user);
+
+    await expect(
+      service.activate(
+        { token: created.token, serialNumber: device.serialNumber, hardwareUid },
+        user
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(upsert).toHaveBeenCalledOnce();
   });
 
   it('applies backoff after an identity mismatch', async () => {
@@ -164,5 +189,23 @@ describe('ProvisioningService', () => {
       nextAttemptAt: expect.any(String)
     });
     expect(devicesService.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('revokes an unused token and rejects its later activation', async () => {
+    const { service, store, device } = await createService();
+    const created = await service.createToken({ deviceId: device.id, expiresInMinutes: 10 }, user);
+
+    await expect(service.revokeToken(created.id, user)).resolves.toMatchObject({
+      id: created.id,
+      revokedAt: expect.any(String),
+      revokedByUserId: user.sub
+    });
+    expect(store.provisioningTokens[0].revokedAt).toEqual(expect.any(String));
+    await expect(
+      service.activate(
+        { token: created.token, serialNumber: device.serialNumber, hardwareUid },
+        user
+      )
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });

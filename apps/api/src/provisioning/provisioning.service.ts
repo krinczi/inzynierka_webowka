@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
@@ -55,14 +55,23 @@ export class ProvisioningService {
       attempts: 0,
       lastAttemptAt: null,
       nextAttemptAt: null,
+      activationCommandId: null,
+      activationStartedAt: null,
+      activationHardwareUid: null,
       consumedAt: null,
+      revokedAt: null,
+      revokedByUserId: null,
+      revocationCommandId: null,
+      revocationStartedAt: null,
+      revocationCompletedAt: null,
       createdByUserId: persistentCreatorId,
       createdAt: now.toISOString()
     };
 
     for (const existing of this.store.provisioningTokens) {
-      if (existing.deviceId === device.id && !existing.consumedAt) {
-        existing.consumedAt = now.toISOString();
+      if (existing.deviceId === device.id && !existing.consumedAt && !existing.revokedAt) {
+        existing.revokedAt = now.toISOString();
+        existing.revokedByUserId = persistentCreatorId;
         await this.persistToken(existing);
       }
     }
@@ -79,7 +88,7 @@ export class ProvisioningService {
 
   async activate(dto: ActivateDeviceDto, user: SessionUser) {
     await this.store.ready();
-    this.assertRequestRateLimit(user.sub);
+    await this.assertRequestRateLimit(user.sub);
 
     const now = new Date();
     const tokenHash = this.hashToken(dto.token);
@@ -88,10 +97,17 @@ export class ProvisioningService {
     if (
       !token ||
       token.consumedAt ||
+      token.revokedAt ||
       new Date(token.expiresAt).getTime() <= now.getTime() ||
       token.attempts >= token.maxAttempts
     ) {
       throw new BadRequestException('Token provisioning jest nieprawidłowy lub niedostępny.');
+    }
+
+    if (token.activationCommandId) {
+      throw new BadRequestException(
+        'Aktywacja tego tokena już trwa. Poczekaj na potwierdzenie urządzenia.'
+      );
     }
 
     if (token.nextAttemptAt && new Date(token.nextAttemptAt).getTime() > now.getTime()) {
@@ -137,7 +153,9 @@ export class ProvisioningService {
       user
     );
 
-    token.consumedAt = new Date().toISOString();
+    token.activationCommandId = command.commandId;
+    token.activationStartedAt = new Date().toISOString();
+    token.activationHardwareUid = hardwareUid;
     token.nextAttemptAt = null;
     await this.persistToken(token);
     await this.devicesService.setProvisioningState(device.id, ProvisioningStatus.InProgress);
@@ -154,6 +172,54 @@ export class ProvisioningService {
     };
   }
 
+  async revokeToken(id: string, user: SessionUser) {
+    await this.store.ready();
+    const token = this.store.provisioningTokens.find((entry) => entry.id === id);
+    if (!token) {
+      throw new NotFoundException('Token provisioning nie istnieje.');
+    }
+    await this.devicesService.getAuthorizedDevice(token.deviceId, user, [
+      DeviceAccessRole.Owner,
+      DeviceAccessRole.Technician
+    ]);
+    if (token.revokedAt) {
+      return this.publicToken(token);
+    }
+    if (token.consumedAt) {
+      throw new BadRequestException('Wykorzystanego tokena nie można unieważnić.');
+    }
+    const revokedAt = new Date().toISOString();
+    token.revokedAt = revokedAt;
+    token.revokedByUserId = user.sub;
+    await this.persistToken(token);
+
+    if (token.activationCommandId) {
+      const device = this.store.devices.find((entry) => entry.id === token.deviceId);
+      const hardwareUid = token.activationHardwareUid ?? device?.hardwareUid;
+      if (!device || !hardwareUid) return this.publicToken(token);
+      try {
+        const command = await this.devicesService.sendCommand(
+          device.id,
+          {
+            type: 'provisioning.cancel',
+            value: {
+              confirm: true,
+              activationId: token.id,
+              hardwareUid
+            }
+          },
+          user
+        );
+        token.revocationCommandId = command.commandId;
+        token.revocationStartedAt = revokedAt;
+        await this.persistToken(token);
+      } catch {
+        // Revocation remains authoritative even if the offline device cannot receive the wipe now.
+      }
+    }
+    return this.publicToken(token);
+  }
+
   private publicToken(token: ProvisioningTokenRecord) {
     return {
       id: token.id,
@@ -164,7 +230,16 @@ export class ProvisioningService {
       attempts: token.attempts,
       lastAttemptAt: token.lastAttemptAt,
       nextAttemptAt: token.nextAttemptAt,
+      activationPending: Boolean(token.activationCommandId && !token.consumedAt),
+      activationStartedAt: token.activationStartedAt,
+      activationHardwareUid: token.activationHardwareUid,
       consumedAt: token.consumedAt,
+      revokedAt: token.revokedAt,
+      revokedByUserId: token.revokedByUserId,
+      revocationPending: Boolean(token.revocationCommandId && !token.revocationCompletedAt),
+      revocationCommandId: token.revocationCommandId,
+      revocationStartedAt: token.revocationStartedAt,
+      revocationCompletedAt: token.revocationCompletedAt,
       createdByUserId: token.createdByUserId,
       createdAt: token.createdAt
     };
@@ -178,8 +253,30 @@ export class ProvisioningService {
     return Math.min(2 ** Math.min(attempts, 6), MAX_RETRY_DELAY_SECONDS);
   }
 
-  private assertRequestRateLimit(userId: string) {
+  private async assertRequestRateLimit(userId: string) {
     const now = Date.now();
+
+    if (this.prisma?.shouldUsePrisma()) {
+      const windowStartedAt =
+        Math.floor(now / UNKNOWN_ATTEMPT_WINDOW_MS) * UNKNOWN_ATTEMPT_WINDOW_MS;
+      const key = this.hashToken(`${userId}:${windowStartedAt}`);
+      const expiresAt = new Date(windowStartedAt + UNKNOWN_ATTEMPT_WINDOW_MS);
+      const rateLimit = await this.prisma.provisioningRateLimit.upsert({
+        where: { key },
+        create: { key, attempts: 1, expiresAt },
+        update: { attempts: { increment: 1 }, expiresAt }
+      });
+      await this.prisma.provisioningRateLimit.deleteMany({
+        where: { expiresAt: { lt: new Date(now - UNKNOWN_ATTEMPT_WINDOW_MS) } }
+      });
+      if (rateLimit.attempts > UNKNOWN_ATTEMPT_LIMIT) {
+        throw new BadRequestException(
+          'Przekroczono limit prób aktywacji. Spróbuj ponownie za minutę.'
+        );
+      }
+      return;
+    }
+
     const attempts = (this.requestAttempts.get(userId) ?? []).filter(
       (timestamp) => now - timestamp < UNKNOWN_ATTEMPT_WINDOW_MS
     );
@@ -242,7 +339,17 @@ export class ProvisioningService {
         attempts: token.attempts,
         lastAttemptAt: token.lastAttemptAt ? new Date(token.lastAttemptAt) : null,
         nextAttemptAt: token.nextAttemptAt ? new Date(token.nextAttemptAt) : null,
+        activationCommandId: token.activationCommandId,
+        activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
+        activationHardwareUid: token.activationHardwareUid,
         consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
+        revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
+        revokedByUserId: token.revokedByUserId,
+        revocationCommandId: token.revocationCommandId,
+        revocationStartedAt: token.revocationStartedAt ? new Date(token.revocationStartedAt) : null,
+        revocationCompletedAt: token.revocationCompletedAt
+          ? new Date(token.revocationCompletedAt)
+          : null,
         createdByUserId: token.createdByUserId,
         createdAt: new Date(token.createdAt)
       },
@@ -250,7 +357,17 @@ export class ProvisioningService {
         attempts: token.attempts,
         lastAttemptAt: token.lastAttemptAt ? new Date(token.lastAttemptAt) : null,
         nextAttemptAt: token.nextAttemptAt ? new Date(token.nextAttemptAt) : null,
-        consumedAt: token.consumedAt ? new Date(token.consumedAt) : null
+        activationCommandId: token.activationCommandId,
+        activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
+        activationHardwareUid: token.activationHardwareUid,
+        consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
+        revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
+        revokedByUserId: token.revokedByUserId,
+        revocationCommandId: token.revocationCommandId,
+        revocationStartedAt: token.revocationStartedAt ? new Date(token.revocationStartedAt) : null,
+        revocationCompletedAt: token.revocationCompletedAt
+          ? new Date(token.revocationCompletedAt)
+          : null
       }
     });
   }

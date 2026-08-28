@@ -18,11 +18,17 @@
           <input
             v-model="password"
             type="password"
-            minlength="8"
+            minlength="12"
+            maxlength="128"
+            pattern="(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,}"
+            title="Minimum 12 znaków, w tym mała i wielka litera, cyfra oraz znak specjalny."
             autocomplete="new-password"
             required
           />
         </label>
+        <p class="muted">
+          Minimum 12 znaków, w tym mała i wielka litera, cyfra oraz znak specjalny.
+        </p>
         <p v-if="error" class="error-box">{{ error }}</p>
         <button type="submit" class="primary-button" :disabled="auth.loading">
           <i class="pi pi-user-plus" />

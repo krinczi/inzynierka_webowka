@@ -94,6 +94,20 @@ describe('AwsIotService MQTT timeouts', () => {
     });
     expect(client.end).not.toHaveBeenCalled();
   });
+
+  it('exposes only non-sensitive MQTT connection health metadata', async () => {
+    const client = new FakeMqttClient();
+    client.connected = true;
+    const service = configuredService(50);
+    setPrivateClient(service, client);
+
+    expect(service.isConfigured()).toMatchObject({
+      connectionState: 'CONNECTED',
+      lastConnectedAt: null,
+      lastErrorAt: null
+    });
+    expect(service.isConfigured()).not.toHaveProperty('mqttCredentialPath');
+  });
 });
 
 describe('AwsIotService certificate retirement', () => {

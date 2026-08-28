@@ -7,23 +7,39 @@ import { SessionUser } from '../common/types';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { AuthRateLimitService } from './auth-rate-limit.service';
 
 const REFRESH_COOKIE = 'iot_refresh_token';
 
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly rateLimiter: AuthRateLimitService
+  ) {}
 
   @Post('register')
-  async register(@Body() dto: RegisterDto, @Res({ passthrough: true }) response: Response) {
+  async register(
+    @Body() dto: RegisterDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    this.rateLimiter.consume('register', this.clientIdentity(request));
     const session = await this.authService.register(dto);
     this.setRefreshCookie(response, session.refreshToken);
     return this.publicSession(session);
   }
 
   @Post('login')
-  async login(@Body() dto: LoginDto, @Res({ passthrough: true }) response: Response) {
+  async login(
+    @Body() dto: LoginDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    const clientIdentity = this.clientIdentity(request);
+    this.rateLimiter.consume('loginIp', clientIdentity);
+    this.rateLimiter.consume('loginAccount', dto.email.trim().toLowerCase());
     const session = await this.authService.login(dto);
     this.setRefreshCookie(response, session.refreshToken);
     return this.publicSession(session);
@@ -31,6 +47,7 @@ export class AuthController {
 
   @Post('refresh')
   async refresh(@Req() request: Request, @Res({ passthrough: true }) response: Response) {
+    this.rateLimiter.consume('refresh', this.clientIdentity(request));
     const session = await this.authService.refresh(request.cookies?.[REFRESH_COOKIE]);
     this.setRefreshCookie(response, session.refreshToken);
     return this.publicSession(session);
@@ -40,7 +57,7 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @Post('logout')
   async logout(@CurrentUser() user: SessionUser, @Res({ passthrough: true }) response: Response) {
-    await this.authService.logout(user.sub);
+    await this.authService.logout(user.sub, user.sid);
     response.clearCookie(REFRESH_COOKIE, this.cookieOptions());
     return { ok: true };
   }
@@ -68,9 +85,13 @@ export class AuthController {
     return {
       httpOnly: true,
       secure,
-      sameSite: secure ? 'none' : 'lax',
+      sameSite: 'lax',
       path: '/api/auth',
       maxAge: 7 * 24 * 60 * 60 * 1000
     };
+  }
+
+  private clientIdentity(request: Request) {
+    return request.ip || request.socket.remoteAddress || 'unknown';
   }
 }

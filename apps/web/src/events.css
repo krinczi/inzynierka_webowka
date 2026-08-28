@@ -705,3 +705,22 @@
     width: 100%;
   }
 }
+.event-history {
+  grid-column: 2 / -1;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.event-history ol {
+  display: grid;
+  gap: 0.45rem;
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.event-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--text-muted);
+}

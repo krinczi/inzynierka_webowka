@@ -18,7 +18,8 @@ describe('DevicesService', () => {
       publishCommand: vi.fn(),
       retireDeviceCertificate: vi.fn(),
       disableProvisioningIdentity: vi.fn(),
-      deactivateDeviceCertificate: vi.fn()
+      deactivateDeviceCertificate: vi.fn(),
+      enableProvisioningIdentity: vi.fn()
     } as unknown as AwsIotService;
   }
 
@@ -47,6 +48,128 @@ describe('DevicesService', () => {
     expect(devices[0].deviceId).toBe('stm32h753-prod-001');
   });
 
+  it('reports a device offline and rejects commands when its last contact is stale', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.lastSeenAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const awsIotService = createAwsIotServiceMock();
+    const service = new DevicesService(store, awsIotService);
+
+    const devices = await service.list({
+      sub: admin.id,
+      email: admin.email,
+      systemRole: SystemRole.SystemAdmin
+    });
+
+    expect(devices.find((entry) => entry.id === device.id)).toMatchObject({
+      connectionStatus: ConnectionStatus.Offline,
+      awsIotConnected: false
+    });
+    await expect(
+      service.sendCommand(
+        device.id,
+        { type: 'set_led', value: true },
+        { sub: admin.id, email: admin.email, systemRole: SystemRole.SystemAdmin }
+      )
+    ).rejects.toThrow('Urządzenie nie ma świeżego połączenia');
+    expect(awsIotService.publishCommand).not.toHaveBeenCalled();
+  });
+
+  it('persists an offline transition once when the presence timeout expires', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const now = Date.parse('2026-08-26T12:10:00.000Z');
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.lastSeenAt = '2026-08-26T12:00:00.000Z';
+    const prisma = createPrismaMock();
+    const service = new DevicesService(store, createAwsIotServiceMock(), prisma);
+
+    await expect(service.expireStalePresence(now)).resolves.toHaveLength(1);
+    expect(device).toMatchObject({
+      connectionStatus: ConnectionStatus.Offline,
+      awsIotConnected: false,
+      updatedAt: '2026-08-26T12:10:00.000Z'
+    });
+    expect(prisma.device.upsert).toHaveBeenCalledTimes(1);
+    await expect(service.expireStalePresence(now + 15_000)).resolves.toHaveLength(0);
+    expect(prisma.device.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('adapts the online timeout to the reported telemetry and MQTT cadence', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.connectionStatus = ConnectionStatus.Online;
+    device.awsIotConnected = true;
+    device.configuration.reported.telemetry.frequencySeconds = 300;
+    device.configuration.reported.network.mqttKeepAliveSeconds = 60;
+    device.lastSeenAt = new Date(Date.now() - 5 * 60_000).toISOString();
+    const service = new DevicesService(store, createAwsIotServiceMock());
+
+    const devices = await service.list({
+      sub: admin.id,
+      email: admin.email,
+      systemRole: SystemRole.SystemAdmin
+    });
+
+    expect(devices.find((entry) => entry.id === device.id)).toMatchObject({
+      connectionStatus: ConnectionStatus.Online,
+      awsIotConnected: true
+    });
+  });
+
+  it('marks commands without an STM32 acknowledgement as failed after the timeout', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const prisma = createPrismaMock();
+    const service = new DevicesService(store, createAwsIotServiceMock(), prisma);
+    const commandId = 'cmd-stale-test';
+
+    store.commands.push({
+      id: 'command-stale-test',
+      commandId,
+      deviceId: device.id,
+      type: 'interaction.status',
+      value: true,
+      topic: `iot/v1/dev/devices/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: admin.id,
+      requestedAt: new Date(Date.now() - 61_000).toISOString()
+    });
+
+    const details = await service.details(device.id, {
+      sub: admin.id,
+      email: admin.email,
+      systemRole: SystemRole.SystemAdmin
+    });
+
+    expect(details.recentCommands.find((command) => command.commandId === commandId)).toMatchObject(
+      {
+        status: CommandStatus.Failed,
+        resultMessage: 'Brak potwierdzenia STM32 w czasie 60 s.'
+      }
+    );
+    expect(store.events).toContainEqual(
+      expect.objectContaining({
+        id: 'command-stale-test:timeout',
+        code: 'COMMAND_TIMEOUT',
+        deviceId: device.id
+      })
+    );
+    expect(prisma.command.upsert).toHaveBeenCalled();
+    expect(prisma.event.upsert).toHaveBeenCalled();
+  });
+
   it('rejects setting DECOMMISSIONED through the generic device update', async () => {
     const store = new MockDataStore();
     await store.ready();
@@ -65,6 +188,39 @@ describe('DevicesService', () => {
         }
       )
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('preserves existing fields during a partial device update', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const original = {
+      name: device.name,
+      status: device.status,
+      connectionStatus: device.connectionStatus,
+      provisioningStatus: device.provisioningStatus,
+      firmwareVersion: device.firmwareVersion
+    };
+    const prisma = createPrismaMock();
+    const service = new DevicesService(store, createAwsIotServiceMock(), prisma);
+
+    await service.update(
+      device.id,
+      {
+        name: 'Nowa nazwa urządzenia'
+      },
+      { sub: admin.id, email: admin.email, systemRole: SystemRole.SystemAdmin }
+    );
+
+    const updated = { ...original, name: 'Nowa nazwa urządzenia' };
+    expect(device).toMatchObject(updated);
+    expect(prisma.device.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining(updated),
+        update: expect.objectContaining(updated)
+      })
+    );
   });
 
   it('publishes a device command and stores command history', async () => {
@@ -144,7 +300,6 @@ describe('DevicesService', () => {
       })
     } as unknown as AwsIotService;
     const service = new DevicesService(store, awsIotService);
-
     await service.sendCommand(
       device.id,
       {
@@ -708,5 +863,80 @@ describe('DevicesService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(awsIotService.publishCommand).not.toHaveBeenCalled();
+  });
+
+  it('publishes a guarded manual rollback only when policy and device state allow it', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.hardwareUid = '00112233445566778899AABB';
+    device.currentJobId = null;
+    device.configuration.desired.firmware.allowRollback = true;
+    const awsIotService = createAwsIotServiceMock();
+    vi.mocked(awsIotService.publishCommand).mockResolvedValue({
+      sentToAws: true,
+      topic: `iot/v1/dev/devices/${device.deviceId}/cmd`,
+      payload: {}
+    });
+    const service = new DevicesService(store, awsIotService);
+
+    await service.sendCommand(
+      device.id,
+      {
+        type: 'firmware.rollback',
+        value: { confirm: true, hardwareUid: device.hardwareUid.toLowerCase() }
+      },
+      { sub: admin.id, email: admin.email, systemRole: admin.systemRole }
+    );
+
+    expect(awsIotService.publishCommand).toHaveBeenCalledWith(
+      device.deviceId,
+      expect.objectContaining({
+        type: 'firmware.rollback',
+        value: { confirm: true, hardwareUid: device.hardwareUid }
+      })
+    );
+  });
+
+  it('recommissions only a locally reset decommissioned device and re-enables its UID', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    device.hardwareUid = '00112233445566778899AABB';
+    device.status = DeviceLifecycleStatus.Decommissioned;
+    device.decommissionedAt = new Date().toISOString();
+    const awsIotService = createAwsIotServiceMock();
+    vi.mocked(awsIotService.enableProvisioningIdentity).mockResolvedValue({ enabled: true });
+    const service = new DevicesService(store, awsIotService);
+    const challenge = await service.createRecommissionChallenge(
+      device.id,
+      { deviceId: device.deviceId, hardwareUid: device.hardwareUid },
+      { sub: admin.id, email: admin.email, systemRole: admin.systemRole }
+    );
+
+    const result = await service.recommission(
+      device.id,
+      {
+        confirm: true,
+        deviceId: device.deviceId,
+        hardwareUid: device.hardwareUid,
+        localResetConfirmed: true,
+        challenge: challenge.challenge,
+        reason: 'Ponowne wdrożenie po kontroli serwisowej.'
+      },
+      { sub: admin.id, email: admin.email, systemRole: admin.systemRole }
+    );
+
+    expect(awsIotService.enableProvisioningIdentity).toHaveBeenCalledWith({
+      hardwareUid: device.hardwareUid,
+      thingName: device.awsThingName
+    });
+    expect(result).toMatchObject({
+      status: DeviceLifecycleStatus.Inactive,
+      provisioningStatus: 'NOT_STARTED',
+      allowlistEnabled: true
+    });
   });
 });

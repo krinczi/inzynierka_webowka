@@ -18,8 +18,23 @@ export class EventsController {
     return this.eventsService.list(user, filter);
   }
 
+  @Get(':id/history')
+  history(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.eventsService.history(id, user);
+  }
+
   @Patch(':id/acknowledge')
   acknowledge(@Param('id') id: string, @CurrentUser() user: SessionUser) {
     return this.eventsService.acknowledge(id, user);
+  }
+
+  @Patch(':id/resolve')
+  resolve(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.eventsService.resolve(id, user);
+  }
+
+  @Patch(':id/reopen')
+  reopen(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.eventsService.reopen(id, user);
   }
 }

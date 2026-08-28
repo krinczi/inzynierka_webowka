@@ -1,6 +1,6 @@
 import { createPinia } from 'pinia';
 import PrimeVue from 'primevue/config';
-import Aura from '@primevue/themes/aura';
+import Aura from '@primeuix/themes/aura';
 import { createApp } from 'vue';
 import 'primeicons/primeicons.css';
 import './styles.css';

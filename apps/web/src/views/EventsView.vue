@@ -15,10 +15,15 @@
           Oceniaj priorytet alarmów, potwierdzaj reakcję operatora i zachowuj pełny obraz kondycji
           urządzeń.
         </p>
-        <button class="primary-button" type="button" :disabled="isLoading" @click="loadAll()">
-          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
-          {{ isLoading ? 'Pobieranie…' : 'Odśwież zdarzenia' }}
-        </button>
+        <div class="toolbar">
+          <button class="primary-button" type="button" :disabled="isLoading" @click="loadAll()">
+            <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+            {{ isLoading ? 'Pobieranie…' : 'Odśwież zdarzenia' }}
+          </button>
+          <button class="secondary-button" type="button" @click="exportEvents">
+            <i class="pi pi-download" /> Eksport CSV
+          </button>
+        </div>
       </div>
 
       <div class="events-overview-stats" aria-label="Podsumowanie zdarzeń">
@@ -212,20 +217,52 @@
           </div>
 
           <div class="event-card-action">
+            <button class="secondary-button" type="button" @click="toggleHistory(event.id)">
+              <i class="pi pi-history" /> Historia
+            </button>
             <button
               v-if="event.status === 'NEW'"
               class="secondary-button"
               type="button"
-              :disabled="acknowledgingId === event.id"
+              :disabled="actionEventId === event.id"
               @click="acknowledge(event.id)"
             >
-              <i :class="acknowledgingId === event.id ? 'pi pi-spin pi-spinner' : 'pi pi-check'" />
-              {{ acknowledgingId === event.id ? 'Zapisywanie…' : 'Potwierdź' }}
+              <i :class="actionEventId === event.id ? 'pi pi-spin pi-spinner' : 'pi pi-check'" />
+              {{ actionEventId === event.id ? 'Zapisywanie…' : 'Potwierdź' }}
             </button>
-            <span v-else class="event-handled-copy">
-              <i :class="event.status === 'RESOLVED' ? 'pi pi-check-circle' : 'pi pi-user-edit'" />
-              {{ event.status === 'RESOLVED' ? 'Zdarzenie zamknięte' : 'Operator zareagował' }}
-            </span>
+            <button
+              v-else-if="event.status === 'ACKNOWLEDGED'"
+              class="secondary-button"
+              type="button"
+              :disabled="actionEventId === event.id"
+              @click="resolveEvent(event.id)"
+            >
+              <i
+                :class="actionEventId === event.id ? 'pi pi-spin pi-spinner' : 'pi pi-check-circle'"
+              />
+              Zamknij
+            </button>
+            <button
+              v-else
+              class="secondary-button"
+              type="button"
+              :disabled="actionEventId === event.id"
+              @click="reopenEvent(event.id)"
+            >
+              <i :class="actionEventId === event.id ? 'pi pi-spin pi-spinner' : 'pi pi-replay'" />
+              Otwórz ponownie
+            </button>
+          </div>
+          <div v-if="expandedHistoryId === event.id" class="event-history">
+            <p v-if="historyLoadingId === event.id">Pobieranie historii…</p>
+            <ol v-else>
+              <li v-for="transition in eventHistory[event.id] ?? []" :key="transition.id">
+                <span>{{ transition.fromStatus ?? 'UTWORZONO' }} → {{ transition.toStatus }}</span>
+                <time :datetime="transition.createdAt">{{
+                  formatDateTime(transition.createdAt)
+                }}</time>
+              </li>
+            </ol>
           </div>
         </article>
       </div>
@@ -243,7 +280,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import AppSelect from '../components/AppSelect.vue';
-import { api } from '../services/api';
+import { api, downloadApi } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
 type EventSeverity = 'INFO' | 'WARNING' | 'ALARM' | 'CRITICAL';
@@ -264,6 +301,18 @@ interface EventEntry {
   createdAt: string;
   acknowledgedByUserId?: string;
   acknowledgedAt?: string;
+  resolvedByUserId?: string;
+  resolvedAt?: string;
+  reopenedByUserId?: string;
+  reopenedAt?: string;
+}
+
+interface EventTransition {
+  id: string;
+  fromStatus: EventStatus | null;
+  toStatus: EventStatus;
+  actorUserId: string | null;
+  createdAt: string;
 }
 
 interface SeverityInfo {
@@ -320,7 +369,10 @@ const statusOptions: StatusInfo[] = [
 const devices = ref<Device[]>([]);
 const events = ref<EventEntry[]>([]);
 const isLoading = ref(false);
-const acknowledgingId = ref('');
+const actionEventId = ref('');
+const expandedHistoryId = ref('');
+const historyLoadingId = ref('');
+const eventHistory = ref<Record<string, EventTransition[]>>({});
 const error = ref('');
 const filters = reactive({
   deviceId: '',
@@ -392,18 +444,56 @@ async function loadAll(showLoading = true) {
 }
 
 async function acknowledge(id: string) {
-  acknowledgingId.value = id;
+  await transitionEvent(id, 'acknowledge', 'Nie udało się potwierdzić zdarzenia.');
+}
+
+async function resolveEvent(id: string) {
+  await transitionEvent(id, 'resolve', 'Nie udało się zamknąć zdarzenia.');
+}
+
+async function reopenEvent(id: string) {
+  await transitionEvent(id, 'reopen', 'Nie udało się ponownie otworzyć zdarzenia.');
+}
+
+async function transitionEvent(id: string, action: string, fallbackMessage: string) {
+  actionEventId.value = id;
   error.value = '';
   try {
-    await api(`/events/${id}/acknowledge`, { method: 'PATCH' });
+    await api(`/events/${id}/${action}`, { method: 'PATCH' });
     await loadEvents(false);
-  } catch (acknowledgeError) {
-    error.value =
-      acknowledgeError instanceof Error
-        ? acknowledgeError.message
-        : 'Nie udało się potwierdzić zdarzenia.';
+  } catch (transitionError) {
+    error.value = transitionError instanceof Error ? transitionError.message : fallbackMessage;
   } finally {
-    acknowledgingId.value = '';
+    actionEventId.value = '';
+  }
+}
+
+async function toggleHistory(id: string) {
+  if (expandedHistoryId.value === id) {
+    expandedHistoryId.value = '';
+    return;
+  }
+  expandedHistoryId.value = id;
+  if (eventHistory.value[id]) return;
+  historyLoadingId.value = id;
+  try {
+    eventHistory.value[id] = await api<EventTransition[]>(`/events/${id}/history`);
+  } catch (historyError) {
+    error.value =
+      historyError instanceof Error ? historyError.message : 'Nie udało się pobrać historii.';
+  } finally {
+    historyLoadingId.value = '';
+  }
+}
+
+async function exportEvents() {
+  const params = new URLSearchParams({ resource: 'events', format: 'csv' });
+  if (filters.deviceId) params.set('deviceId', filters.deviceId);
+  try {
+    await downloadApi(`/exports?${params.toString()}`);
+  } catch (exportError) {
+    error.value =
+      exportError instanceof Error ? exportError.message : 'Nie udało się wyeksportować zdarzeń.';
   }
 }
 

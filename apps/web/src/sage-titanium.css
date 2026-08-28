@@ -393,3 +393,26 @@ body {
   letter-spacing: 0.025em;
   text-transform: none;
 }
+
+/* Mobile shell hardening --------------------------------------------------
+ * Keep the application canvas at the visual viewport width on mobile Safari.
+ * Page-specific horizontal scrollers remain responsible for their own content.
+ */
+@media (max-width: 720px) {
+  .app-shell,
+  .content {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .content {
+    padding: 20px 16px 36px;
+    overflow-x: clip;
+  }
+
+  .sidebar {
+    gap: 12px;
+    padding: 11px 12px;
+  }
+}

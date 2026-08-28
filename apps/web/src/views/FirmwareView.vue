@@ -118,7 +118,8 @@
           <small>Wybrany pakiet</small>
           <strong>{{ selectedFile.name }}</strong>
           <span>
-            {{ formatBytes(selectedFile.size) }} · {{ fileError || 'gotowy do weryfikacji' }}
+            {{ formatBytes(selectedFile.size) }} ·
+            {{ fileError || 'gotowy do weryfikacji' }}
           </span>
         </span>
         <span v-else class="firmware-dropzone-copy">
@@ -234,8 +235,24 @@
               <strong>{{ entry.fileName }}</strong>
               <time :datetime="entry.createdAt">Dodano {{ formatDateTime(entry.createdAt) }}</time>
             </div>
-            <span :class="['firmware-deploy-chip', entry.deployable ? 'is-ready' : 'is-local']">
-              <span /> {{ entry.deployable ? 'Gotowy' : 'Tylko lokalnie' }}
+            <span
+              :class="[
+                'firmware-deploy-chip',
+                entry.releaseStatus === 'DEPRECATED'
+                  ? 'is-local'
+                  : entry.deployable
+                    ? 'is-ready'
+                    : 'is-local'
+              ]"
+            >
+              <span />
+              {{
+                entry.releaseStatus === 'DEPRECATED'
+                  ? 'Wycofany'
+                  : entry.deployable
+                    ? 'Gotowy'
+                    : 'Tylko lokalnie'
+              }}
             </span>
           </header>
 
@@ -258,20 +275,36 @@
           </div>
 
           <footer>
-            <p v-if="!entry.deployable">
-              <i class="pi pi-info-circle" /> Skonfiguruj S3, aby udostępnić wdrożenie.
+            <p v-if="deploymentBlockReason(entry)">
+              <i class="pi pi-info-circle" /> {{ deploymentBlockReason(entry) }}
             </p>
             <p v-else>
-              <i class="pi pi-shield" /> Anti-rollback jest sprawdzany przed utworzeniem joba.
+              <i class="pi pi-shield" /> {{ deploymentActionLabel(entry) }} jest dozwolony.
             </p>
             <button
               class="primary-button"
               type="button"
-              :disabled="!entry.deployable || !selectedDeviceId || deployBusy === entry.id"
+              :disabled="!canDeploy(entry) || deployBusy === entry.id"
               @click="deploy(entry)"
             >
               <i :class="deployBusy === entry.id ? 'pi pi-spin pi-spinner' : 'pi pi-send'" />
-              {{ deployBusy === entry.id ? 'Tworzenie…' : 'Utwórz job OTA' }}
+              {{
+                deployBusy === entry.id
+                  ? 'Tworzenie…'
+                  : isRollback(entry)
+                    ? 'Autoryzuj rollback'
+                    : 'Utwórz job OTA'
+              }}
+            </button>
+            <button
+              v-if="isAdministrator"
+              class="secondary-button"
+              type="button"
+              :disabled="releaseBusy === entry.id"
+              @click="toggleReleaseStatus(entry)"
+            >
+              <i :class="releaseBusy === entry.id ? 'pi pi-spin pi-spinner' : 'pi pi-ban'" />
+              {{ entry.releaseStatus === 'DEPRECATED' ? 'Przywróć wydanie' : 'Wycofaj wydanie' }}
             </button>
           </footer>
         </article>
@@ -304,6 +337,9 @@ interface FirmwareEntry {
   signingKeyFingerprint: string;
   s3Key?: string;
   storageStatus: 'VALIDATED' | 'UPLOADED';
+  releaseStatus: 'ACTIVE' | 'DEPRECATED';
+  deprecatedAt: string | null;
+  deprecatedByUserId: string | null;
   deployable: boolean;
   createdAt: string;
 }
@@ -314,6 +350,8 @@ interface DeviceEntry {
   name: string;
   firmwareVersion: string;
   connectionStatus: string;
+  hardwareUid: string | null;
+  configuration: { desired: { firmware: { allowRollback: boolean } } };
 }
 
 interface TrustAnchor {
@@ -329,11 +367,31 @@ interface JobEntry {
 }
 
 const trustSteps = [
-  { title: 'Pakiet OTA3', text: 'Manifest opisuje obraz i jego wersję.', icon: 'pi pi-box' },
-  { title: 'SHA-256', text: 'Integralność manifestu i payloadu.', icon: 'pi pi-hashtag' },
-  { title: 'ECDSA-P256', text: 'Podpis potwierdza autentycznego wydawcę.', icon: 'pi pi-verified' },
-  { title: 'HTTPS i AWS Job', text: 'Kontrolowana dystrybucja do Thing.', icon: 'pi pi-cloud' },
-  { title: 'Bootloader', text: 'Ponowna weryfikacja przed uruchomieniem.', icon: 'pi pi-shield' }
+  {
+    title: 'Pakiet OTA3',
+    text: 'Manifest opisuje obraz i jego wersję.',
+    icon: 'pi pi-box'
+  },
+  {
+    title: 'SHA-256',
+    text: 'Integralność manifestu i payloadu.',
+    icon: 'pi pi-hashtag'
+  },
+  {
+    title: 'ECDSA-P256',
+    text: 'Podpis potwierdza autentycznego wydawcę.',
+    icon: 'pi pi-verified'
+  },
+  {
+    title: 'HTTPS i AWS Job',
+    text: 'Kontrolowana dystrybucja do Thing.',
+    icon: 'pi pi-cloud'
+  },
+  {
+    title: 'Bootloader',
+    text: 'Ponowna weryfikacja przed uruchomieniem.',
+    icon: 'pi pi-shield'
+  }
 ];
 
 const auth = useAuthStore();
@@ -346,6 +404,7 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const selectedDeviceId = ref('');
 const uploadBusy = ref(false);
 const deployBusy = ref('');
+const releaseBusy = ref('');
 const isLoading = ref(false);
 const pageError = ref('');
 const successMessage = ref('');
@@ -389,6 +448,40 @@ const terminalStatuses = [
   'CANCELED',
   'TIMED_OUT'
 ];
+
+function selectedFirmwareVersion() {
+  const version = Number(selectedDevice.value?.firmwareVersion);
+  return Number.isSafeInteger(version) && version >= 0 ? version : null;
+}
+
+function isRollback(entry: FirmwareEntry) {
+  const currentVersion = selectedFirmwareVersion();
+  return currentVersion !== null && entry.imageVersion < currentVersion;
+}
+
+function deploymentBlockReason(entry: FirmwareEntry) {
+  if (!entry.deployable) return 'Pakiet nie jest gotowy do wdrożenia w S3.';
+  if (!selectedDevice.value) return 'Wybierz urządzenie docelowe.';
+  const currentVersion = selectedFirmwareVersion();
+  if (currentVersion === null) return 'Nie można potwierdzić bieżącej wersji urządzenia.';
+  if (entry.imageVersion === currentVersion) return 'Ta wersja jest już zainstalowana.';
+  if (
+    entry.imageVersion < currentVersion &&
+    (!selectedDevice.value.hardwareUid ||
+      !selectedDevice.value.configuration.desired.firmware.allowRollback)
+  ) {
+    return 'Starsza wersja jest zablokowana przez anti-rollback urządzenia.';
+  }
+  return null;
+}
+
+function canDeploy(entry: FirmwareEntry) {
+  return deploymentBlockReason(entry) === null;
+}
+
+function deploymentActionLabel(entry: FirmwareEntry) {
+  return isRollback(entry) ? 'Kontrolowany rollback' : 'Aktualizacja do nowszej wersji';
+}
 
 async function load(showProgress = false) {
   if (showProgress) isLoading.value = true;
@@ -451,7 +544,10 @@ async function uploadFirmware() {
   try {
     const body = new FormData();
     body.append('file', selectedFile.value);
-    const result = await api<FirmwareEntry>('/firmware/upload', { method: 'POST', body });
+    const result = await api<FirmwareEntry>('/firmware/upload', {
+      method: 'POST',
+      body
+    });
     successMessage.value =
       result.storageStatus === 'UPLOADED'
         ? `Firmware v${result.imageVersion} zweryfikowano i zapisano w S3.`
@@ -467,24 +563,38 @@ async function uploadFirmware() {
 }
 
 async function deploy(entry: FirmwareEntry) {
-  if (!selectedDeviceId.value || !entry.deployable) return;
+  const blockReason = deploymentBlockReason(entry);
+  if (blockReason) {
+    errorMessage.value = blockReason;
+    return;
+  }
   const device = selectedDevice.value;
+  const rollback = isRollback(entry);
   if (
     !window.confirm(
-      `Utworzyć AWS IoT Job dla ${device?.name ?? 'urządzenia'} i wersji v${entry.imageVersion}?`
+      `${rollback ? 'Autoryzować rollback' : 'Utworzyć AWS IoT Job'} dla ${device?.name ?? 'urządzenia'} i wersji v${entry.imageVersion}?`
     )
   )
     return;
   deployBusy.value = entry.id;
   clearMessages();
   try {
-    const job = await api<{ id: string; awsJobId: string }>('/jobs', {
+    const job = await api<{ id: string; awsJobId: string }>(rollback ? '/jobs/rollback' : '/jobs', {
       method: 'POST',
-      body: JSON.stringify({
-        deviceId: selectedDeviceId.value,
-        type: 'FIRMWARE_UPDATE',
-        firmwareId: entry.id
-      })
+      body: JSON.stringify(
+        rollback
+          ? {
+              deviceId: selectedDeviceId.value,
+              firmwareId: entry.id,
+              confirm: true,
+              hardwareUid: device!.hardwareUid
+            }
+          : {
+              deviceId: selectedDeviceId.value,
+              type: 'FIRMWARE_UPDATE',
+              firmwareId: entry.id
+            }
+      )
     });
     successMessage.value = `Utworzono ${job.awsJobId}. Postęp jest dostępny w zakładce Joby.`;
     await load();
@@ -493,6 +603,38 @@ async function deploy(entry: FirmwareEntry) {
       error instanceof Error ? error.message : 'Nie udało się utworzyć AWS IoT Job.';
   } finally {
     deployBusy.value = '';
+  }
+}
+
+async function toggleReleaseStatus(entry: FirmwareEntry) {
+  const deprecating = entry.releaseStatus !== 'DEPRECATED';
+  if (
+    !window.confirm(
+      deprecating
+        ? `Wycofać wydanie v${entry.imageVersion}? Nie będzie można tworzyć z niego nowych jobów.`
+        : `Ponownie dopuścić wydanie v${entry.imageVersion} do wdrożeń?`
+    )
+  )
+    return;
+  releaseBusy.value = entry.id;
+  clearMessages();
+  try {
+    const result = await api<{
+      canceledJobIds?: string[];
+      blockedJobs?: unknown[];
+    }>(`/firmware/${entry.id}/${deprecating ? 'deprecate' : 'restore'}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ confirm: true, cancelActiveJobs: deprecating })
+    });
+    successMessage.value = deprecating
+      ? `Wydanie v${entry.imageVersion} wycofano; zażądano anulowania ${result.canceledJobIds?.length ?? 0} aktywnych jobów${result.blockedJobs?.length ? `, ${result.blockedJobs.length} jest już w fazie nieprzerywalnej` : ''}.`
+      : `Wydanie v${entry.imageVersion} ponownie dopuszczono do wdrożeń.`;
+    await load();
+  } catch (error) {
+    errorMessage.value =
+      error instanceof Error ? error.message : 'Nie udało się zmienić stanu wydania.';
+  } finally {
+    releaseBusy.value = '';
   }
 }
 

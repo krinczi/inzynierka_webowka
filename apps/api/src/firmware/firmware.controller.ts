@@ -1,7 +1,10 @@
 import {
   BadRequestException,
+  Body,
   Controller,
   Get,
+  Param,
+  Patch,
   Post,
   UploadedFile,
   UseGuards,
@@ -10,9 +13,11 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../common/decorators/roles.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
-import { SystemRole } from '../common/types';
+import { SessionUser, SystemRole } from '../common/types';
+import { UpdateFirmwareReleaseDto } from './dto/update-firmware-release.dto';
 import { FirmwareService } from './firmware.service';
 
 interface UploadedFirmwareFile {
@@ -67,5 +72,25 @@ export class FirmwareController {
       throw new BadRequestException('Wybierz podpisany plik .ota.bin.');
     }
     return this.firmwareService.upload(file);
+  }
+
+  @Patch(':id/deprecate')
+  @Roles(SystemRole.SystemAdmin)
+  deprecate(
+    @Param('id') id: string,
+    @Body() dto: UpdateFirmwareReleaseDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.firmwareService.deprecate(id, user, dto.cancelActiveJobs);
+  }
+
+  @Patch(':id/restore')
+  @Roles(SystemRole.SystemAdmin)
+  restore(
+    @Param('id') id: string,
+    @Body() _dto: UpdateFirmwareReleaseDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.firmwareService.restore(id, user);
   }
 }

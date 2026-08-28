@@ -1,0 +1,110 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: iot_system_test
+      POSTGRES_USER: iot
+      POSTGRES_PASSWORD: system-test-db-password
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U iot -d iot_system_test']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  broker:
+    image: eclipse-mosquitto:2
+    command: ['mosquitto', '-c', '/mosquitto-no-auth.conf']
+    volumes:
+      - ./mosquitto.conf:/mosquitto-no-auth.conf:ro
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.api
+      target: build
+    environment:
+      DATABASE_URL: postgresql://iot:system-test-db-password@postgres:5432/iot_system_test?schema=public
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  seed:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.api
+      target: build
+    environment:
+      DATABASE_URL: postgresql://iot:system-test-db-password@postgres:5432/iot_system_test?schema=public
+      SYSTEM_TEST_PASSWORD: System-test-Password-123!
+    command: ['node', 'tools/system-test/seed.mjs']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.api
+    environment:
+      NODE_ENV: test
+      APP_DATA_MODE: prisma
+      API_PORT: 3000
+      FRONTEND_ORIGIN: http://localhost
+      DATABASE_URL: postgresql://iot:system-test-db-password@postgres:5432/iot_system_test?schema=public
+      JWT_ACCESS_SECRET: system-test-access-secret
+      JWT_REFRESH_SECRET: system-test-refresh-secret
+      COOKIE_SECURE: 'false'
+      AWS_IOT_TOPIC_PREFIX: iot/v1/system/devices
+      IOT_INGEST_SECRET: system-test-ingest-secret
+      WORKER_ADMIN_URL: http://worker:3101
+      WORKER_ADMIN_SECRET: system-test-worker-admin-secret
+    depends_on:
+      seed:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.worker
+    environment:
+      NODE_ENV: test
+      AWS_IOT_ENDPOINT: broker
+      AWS_IOT_CLIENT_ID: iot-manager-system-test-worker
+      AWS_IOT_TOPIC_PREFIX: iot/v1/system/devices
+      WORKER_MQTT_PROTOCOL: mqtt
+      WORKER_MQTT_PORT: 1883
+      API_INTERNAL_URL: http://api:3000/api
+      IOT_INGEST_SECRET: system-test-ingest-secret
+      WORKER_INGEST_BUFFER_PATH: /tmp/iot-manager/ingest-buffer.json
+      WORKER_ADMIN_HOST: 0.0.0.0
+      WORKER_ADMIN_PORT: 3101
+      WORKER_ADMIN_SECRET: system-test-worker-admin-secret
+    depends_on:
+      - broker
+      - api
+
+  simulator:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.worker
+      target: build
+    environment:
+      SYSTEM_TEST_MQTT_URL: mqtt://broker:1883
+      AWS_IOT_TOPIC_PREFIX: iot/v1/system/devices
+    command: ['node', 'tools/system-test/device-simulator.mjs']
+    depends_on:
+      - worker
+
+  verify:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.worker
+      target: build
+    environment:
+      SYSTEM_TEST_API_URL: http://api:3000/api
+      SYSTEM_TEST_PASSWORD: System-test-Password-123!
+    command: ['node', 'tools/system-test/verify.mjs']
+    depends_on:
+      simulator:
+        condition: service_completed_successfully

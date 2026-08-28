@@ -78,6 +78,8 @@ export class TelemetryService {
       version: device.configurationVersion,
       desired,
       changedByUserId: user.sub,
+      changeReason: `Zmiana częstotliwości telemetrii na ${dto.telemetryFrequencySeconds} s.`,
+      restoredFromVersion: null,
       createdAt: device.updatedAt
     });
 

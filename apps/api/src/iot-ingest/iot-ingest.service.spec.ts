@@ -890,6 +890,22 @@ describe('IotIngestService', () => {
       requestedByUserId: user.id,
       requestedAt: '2026-07-15T10:00:00.000Z'
     });
+    store.provisioningTokens.push({
+      id: 'activation-1',
+      deviceId: device.id,
+      tokenHash: 'a'.repeat(64),
+      tokenHint: 'ACT-…TEST',
+      expiresAt: '2026-07-15T11:00:00.000Z',
+      maxAttempts: 5,
+      attempts: 1,
+      lastAttemptAt: '2026-07-15T09:59:59.000Z',
+      nextAttemptAt: null,
+      activationCommandId: 'cmd-provisioning-result-1',
+      activationStartedAt: '2026-07-15T10:00:00.000Z',
+      consumedAt: null,
+      createdByUserId: user.id,
+      createdAt: '2026-07-15T09:55:00.000Z'
+    });
 
     await service.ingest({
       topic: `${topicPrefix}/${device.deviceId}/cmd/result`,
@@ -903,6 +919,65 @@ describe('IotIngestService', () => {
     });
 
     expect(device.provisioningStatus).toBe(ProvisioningStatus.Provisioned);
+    expect(store.provisioningTokens[0]).toMatchObject({
+      consumedAt: '2026-07-15T10:00:01.000Z',
+      activationCommandId: 'cmd-provisioning-result-1'
+    });
+  });
+
+  it('releases a provisioning token for retry after STM rejects the command', async () => {
+    const { service, store } = createService();
+    await store.ready();
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const user = store.users[0];
+    device.provisioningStatus = ProvisioningStatus.InProgress;
+    store.commands.push({
+      id: 'command-provisioning-failed',
+      commandId: 'cmd-provisioning-failed',
+      deviceId: device.id,
+      type: 'provisioning.apply',
+      value: { hardwareUid: '00112233445566778899AABB' },
+      topic: `${topicPrefix}/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: user.id,
+      requestedAt: '2026-07-15T10:00:00.000Z'
+    });
+    store.provisioningTokens.push({
+      id: 'activation-failed',
+      deviceId: device.id,
+      tokenHash: 'b'.repeat(64),
+      tokenHint: 'ACT-…FAIL',
+      expiresAt: '2026-07-15T11:00:00.000Z',
+      maxAttempts: 5,
+      attempts: 1,
+      lastAttemptAt: '2026-07-15T09:59:59.000Z',
+      nextAttemptAt: null,
+      activationCommandId: 'cmd-provisioning-failed',
+      activationStartedAt: '2026-07-15T10:00:00.000Z',
+      consumedAt: null,
+      createdByUserId: user.id,
+      createdAt: '2026-07-15T09:55:00.000Z'
+    });
+
+    await service.ingest({
+      topic: `${topicPrefix}/${device.deviceId}/cmd/result`,
+      payload: {
+        deviceId: device.deviceId,
+        commandId: 'cmd-provisioning-failed',
+        status: 'FAILED',
+        message: 'Provisioning rejected'
+      },
+      receivedAt: '2026-07-15T10:00:01.000Z'
+    });
+
+    expect(device.provisioningStatus).toBe(ProvisioningStatus.Failed);
+    expect(store.provisioningTokens[0]).toMatchObject({
+      consumedAt: null,
+      activationCommandId: null,
+      activationStartedAt: null,
+      nextAttemptAt: expect.any(String)
+    });
   });
 
   it('accepts a versioned reported configuration and marks it as applied', async () => {

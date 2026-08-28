@@ -1,0 +1,122 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: iot_app
+      POSTGRES_USER: iot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - postgres-production-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U iot -d iot_app']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+      target: build
+    environment:
+      DATABASE_URL: postgresql://iot:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/iot_app?schema=public
+    command: ['npx', 'prisma', 'migrate', 'deploy']
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      APP_DATA_MODE: prisma
+      API_PORT: 3000
+      FRONTEND_ORIGIN: https://${PUBLIC_HOST:?Set PUBLIC_HOST}
+      DATABASE_URL: postgresql://iot:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/iot_app?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET}
+      IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:?Set IOT_INGEST_SECRET}
+      WORKER_ADMIN_URL: http://worker:3101
+      WORKER_ADMIN_SECRET: ${WORKER_ADMIN_SECRET:?Set WORKER_ADMIN_SECRET}
+      COOKIE_SECURE: 'true'
+      PUBLIC_REGISTRATION_ENABLED: 'false'
+      TRUST_PROXY_HOPS: 1
+      SWAGGER_ENABLED: 'false'
+      AWS_REGION: ${AWS_REGION:-eu-north-1}
+      AWS_IOT_REGION: ${AWS_IOT_REGION:-eu-north-1}
+      AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:?Set AWS_IOT_ENDPOINT}
+      AWS_IOT_API_CLIENT_ID: ${AWS_IOT_API_CLIENT_ID:-iot-manager-api-production}
+      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/v1/prod/devices}
+      AWS_IOT_ALLOWED_DEVICES_TABLE: ${AWS_IOT_ALLOWED_DEVICES_TABLE:?Set AWS_IOT_ALLOWED_DEVICES_TABLE}
+      AWS_S3_FIRMWARE_BUCKET: ${AWS_S3_FIRMWARE_BUCKET:?Set AWS_S3_FIRMWARE_BUCKET}
+      AWS_IOT_API_CERT_PATH: /run/secrets/aws-iot/certificate.pem.crt
+      AWS_IOT_API_KEY_PATH: /run/secrets/aws-iot/private.pem.key
+      AWS_IOT_API_CA_PATH: /run/secrets/aws-iot/AmazonRootCA1.pem
+      RETENTION_ENABLED: 'true'
+      DIAGNOSTIC_LOG_RETENTION_DAYS: ${DIAGNOSTIC_LOG_RETENTION_DAYS:-30}
+      TELEMETRY_RETENTION_DAYS: ${TELEMETRY_RETENTION_DAYS:-90}
+      COMMAND_MAINTENANCE_INTERVAL_MS: ${COMMAND_MAINTENANCE_INTERVAL_MS:-15000}
+      PRESENCE_SWEEP_INTERVAL_MS: ${PRESENCE_SWEEP_INTERVAL_MS:-15000}
+    volumes:
+      - ${AWS_IOT_CERT_PATH:?Set AWS_IOT_CERT_PATH}:/run/secrets/aws-iot/certificate.pem.crt:ro
+      - ${AWS_IOT_KEY_PATH:?Set AWS_IOT_KEY_PATH}:/run/secrets/aws-iot/private.pem.key:ro
+      - ${AWS_IOT_CA_PATH:?Set AWS_IOT_CA_PATH}:/run/secrets/aws-iot/AmazonRootCA1.pem:ro
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      NODE_ENV: production
+      AWS_REGION: ${AWS_REGION:-eu-north-1}
+      AWS_IOT_REGION: ${AWS_IOT_REGION:-eu-north-1}
+      AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:?Set AWS_IOT_ENDPOINT}
+      AWS_IOT_CLIENT_ID: ${AWS_IOT_CLIENT_ID:-iot-manager-worker-production}
+      AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/v1/prod/devices}
+      AWS_IOT_CERT_PATH: /run/secrets/aws-iot/certificate.pem.crt
+      AWS_IOT_KEY_PATH: /run/secrets/aws-iot/private.pem.key
+      AWS_IOT_CA_PATH: /run/secrets/aws-iot/AmazonRootCA1.pem
+      IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:?Set IOT_INGEST_SECRET}
+      API_INTERNAL_URL: http://api:3000/api
+      WORKER_INGEST_BUFFER_CAPACITY: ${WORKER_INGEST_BUFFER_CAPACITY:-1024}
+      WORKER_INGEST_RETRY_ATTEMPTS: ${WORKER_INGEST_RETRY_ATTEMPTS:-10}
+      WORKER_INGEST_DEAD_LETTER_CAPACITY: ${WORKER_INGEST_DEAD_LETTER_CAPACITY:-256}
+      WORKER_INGEST_BUFFER_PATH: /var/lib/iot-manager/ingest-buffer.json
+      WORKER_ADMIN_HOST: 0.0.0.0
+      WORKER_ADMIN_PORT: 3101
+      WORKER_ADMIN_SECRET: ${WORKER_ADMIN_SECRET:?Set WORKER_ADMIN_SECRET}
+    volumes:
+      - ${AWS_IOT_CERT_PATH:?Set AWS_IOT_CERT_PATH}:/run/secrets/aws-iot/certificate.pem.crt:ro
+      - ${AWS_IOT_KEY_PATH:?Set AWS_IOT_KEY_PATH}:/run/secrets/aws-iot/private.pem.key:ro
+      - ${AWS_IOT_CA_PATH:?Set AWS_IOT_CA_PATH}:/run/secrets/aws-iot/AmazonRootCA1.pem:ro
+      - worker-ingest-state:/var/lib/iot-manager
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web.production
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - '${HTTPS_PORT:-443}:443'
+      - '${HTTP_PORT:-80}:80'
+    volumes:
+      - ${TLS_CERT_PATH:?Set TLS_CERT_PATH}:/etc/nginx/tls/tls.crt:ro
+      - ${TLS_KEY_PATH:?Set TLS_KEY_PATH}:/etc/nginx/tls/tls.key:ro
+
+volumes:
+  postgres-production-data:
+  worker-ingest-state:

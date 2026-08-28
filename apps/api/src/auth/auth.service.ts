@@ -1,11 +1,18 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
 import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import { SessionUser, SystemRole, UserRecord } from '../common/types';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { isPublicRegistrationEnabled } from './auth-policy';
 import { jwtAccessSecret, jwtRefreshSecret } from './jwt-secrets';
 
 interface SessionResult {
@@ -14,14 +21,32 @@ interface SessionResult {
   user: Omit<UserRecord, 'passwordHash' | 'refreshTokenHash'>;
 }
 
+interface StoredAuthSession {
+  id: string;
+  userId: string;
+  refreshTokenHash: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+}
+
+const REFRESH_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class AuthService {
+  private readonly memorySessions = new Map<string, StoredAuthSession>();
+
   constructor(
     private readonly store: MockDataStore,
-    private readonly jwtService: JwtService
+    private readonly jwtService: JwtService,
+    private readonly prisma?: PrismaService
   ) {}
 
   async register(dto: RegisterDto): Promise<SessionResult> {
+    if (!isPublicRegistrationEnabled()) {
+      throw new ForbiddenException(
+        'Publiczna rejestracja jest wyłączona. Skontaktuj się z administratorem.'
+      );
+    }
     await this.store.ready();
     const email = dto.email.toLowerCase();
     const existing = this.store.users.find((user) => user.email === email);
@@ -40,6 +65,7 @@ export class AuthService {
     };
 
     this.store.users.push(user);
+    await this.persistUser(user);
     return this.issueSession(user);
   }
 
@@ -72,21 +98,35 @@ export class AuthService {
     }
 
     const user = this.store.users.find((entry) => entry.id === payload.sub);
+    const session = payload.sid ? await this.findSession(payload.sid) : null;
     const matchesStoredToken =
-      user?.refreshTokenHash && (await argon2.verify(user.refreshTokenHash, refreshToken));
+      user &&
+      session &&
+      session.userId === user.id &&
+      !session.revokedAt &&
+      session.expiresAt.getTime() > Date.now() &&
+      (await argon2.verify(session.refreshTokenHash, refreshToken));
 
     if (!user || !matchesStoredToken) {
       throw new UnauthorizedException('Sesja została unieważniona.');
     }
 
-    return this.issueSession(user);
+    return this.issueSession(user, session.id);
   }
 
-  async logout(userId: string) {
+  async logout(userId: string, sessionId?: string) {
     await this.store.ready();
+    if (sessionId) {
+      await this.revokeSession(userId, sessionId);
+      return;
+    }
+
+    // Compatibility path for access tokens issued before per-session refresh
+    // tokens were introduced. It does not revoke sessions in other browsers.
     const user = this.store.users.find((entry) => entry.id === userId);
-    if (user) {
+    if (user?.refreshTokenHash) {
       user.refreshTokenHash = undefined;
+      await this.persistUser(user);
     }
   }
 
@@ -100,11 +140,15 @@ export class AuthService {
     return this.publicUser(user);
   }
 
-  private async issueSession(user: UserRecord): Promise<SessionResult> {
+  private async issueSession(
+    user: UserRecord,
+    sessionId: string = randomUUID()
+  ): Promise<SessionResult> {
     const payload: SessionUser = {
       sub: user.id,
       email: user.email,
-      systemRole: user.systemRole
+      systemRole: user.systemRole,
+      sid: sessionId
     };
     const [accessToken, refreshToken] = await Promise.all([
       this.jwtService.signAsync(payload, {
@@ -117,13 +161,67 @@ export class AuthService {
       })
     ]);
 
-    user.refreshTokenHash = await argon2.hash(refreshToken);
+    await this.persistSession({
+      id: sessionId,
+      userId: user.id,
+      refreshTokenHash: await argon2.hash(refreshToken),
+      expiresAt: new Date(Date.now() + REFRESH_SESSION_MS),
+      revokedAt: null
+    });
 
     return {
       accessToken,
       refreshToken,
       user: this.publicUser(user)
     };
+  }
+
+  private async findSession(sessionId: string): Promise<StoredAuthSession | null> {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return this.memorySessions.get(sessionId) ?? null;
+    }
+
+    return this.prisma.authSession.findUnique({ where: { id: sessionId } });
+  }
+
+  private async persistSession(session: StoredAuthSession) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      this.memorySessions.set(session.id, { ...session });
+      return;
+    }
+
+    await this.prisma.authSession.upsert({
+      where: { id: session.id },
+      create: {
+        id: session.id,
+        userId: session.userId,
+        refreshTokenHash: session.refreshTokenHash,
+        expiresAt: session.expiresAt,
+        lastUsedAt: new Date(),
+        revokedAt: null
+      },
+      update: {
+        refreshTokenHash: session.refreshTokenHash,
+        expiresAt: session.expiresAt,
+        lastUsedAt: new Date(),
+        revokedAt: null
+      }
+    });
+  }
+
+  private async revokeSession(userId: string, sessionId: string) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      const session = this.memorySessions.get(sessionId);
+      if (session?.userId === userId) {
+        session.revokedAt = new Date();
+      }
+      return;
+    }
+
+    await this.prisma.authSession.updateMany({
+      where: { id: sessionId, userId, revokedAt: null },
+      data: { revokedAt: new Date() }
+    });
   }
 
   private publicUser(user: UserRecord) {
@@ -134,5 +232,31 @@ export class AuthService {
       systemRole: user.systemRole,
       createdAt: user.createdAt
     };
+  }
+
+  private async persistUser(user: UserRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.user.upsert({
+      where: { id: user.id },
+      create: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        passwordHash: user.passwordHash,
+        refreshTokenHash: user.refreshTokenHash ?? null,
+        systemRole: user.systemRole,
+        createdAt: new Date(user.createdAt)
+      },
+      update: {
+        email: user.email,
+        name: user.name,
+        passwordHash: user.passwordHash,
+        refreshTokenHash: user.refreshTokenHash ?? null,
+        systemRole: user.systemRole
+      }
+    });
   }
 }

@@ -51,11 +51,15 @@ describe('configuration Device Shadow integration', () => {
       }
     };
 
-    const pending = await configurationService.update(device.id, desired, {
-      sub: user.id,
-      email: user.email,
-      systemRole: user.systemRole
-    });
+    const pending = await configurationService.update(
+      device.id,
+      { ...desired, baseVersion: previousVersion },
+      {
+        sub: user.id,
+        email: user.email,
+        systemRole: user.systemRole
+      }
+    );
 
     expect(pending.sync).toMatchObject({
       status: ConfigurationSyncStatus.Pending,

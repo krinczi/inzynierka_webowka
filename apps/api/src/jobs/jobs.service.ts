@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
@@ -7,6 +13,7 @@ import {
   DeviceAccessRole,
   DeviceRecord,
   FirmwareIntegrityStatus,
+  FirmwareReleaseStatus,
   FirmwareStorageStatus,
   JobHistoryRecord,
   JobRecord,
@@ -15,10 +22,13 @@ import {
 } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
 import { CreateJobDto } from './dto/create-job.dto';
+import { CreateRollbackJobDto } from './dto/create-rollback-job.dto';
 import { JobsFilterDto } from './dto/jobs-filter.dto';
 
 @Injectable()
 export class JobsService {
+  private readonly jobCreationInProgress = new Set<string>();
+
   constructor(
     private readonly store: MockDataStore,
     private readonly devicesService: DevicesService,
@@ -58,11 +68,24 @@ export class JobsService {
       DeviceAccessRole.Technician,
       DeviceAccessRole.Operator
     ]);
-    const createdByUserId = await this.ensurePersistentUser(user);
-    if (dto.type === 'FIRMWARE_UPDATE') {
-      return this.createFirmwareUpdate(dto, createdByUserId, device);
+    if (this.jobCreationInProgress.has(device.id)) {
+      throw new ConflictException('Dla tego urządzenia trwa już tworzenie innego joba.');
     }
 
+    this.jobCreationInProgress.add(device.id);
+    try {
+      this.assertNoActiveJob(device);
+      const createdByUserId = await this.ensurePersistentUser(user);
+      if (dto.type === 'FIRMWARE_UPDATE') {
+        return await this.createFirmwareUpdate(dto, createdByUserId, device);
+      }
+      return await this.createGenericJob(dto, createdByUserId, device);
+    } finally {
+      this.jobCreationInProgress.delete(device.id);
+    }
+  }
+
+  private async createGenericJob(dto: CreateJobDto, createdByUserId: string, device: DeviceRecord) {
     const now = new Date().toISOString();
     const job: JobRecord = {
       id: randomUUID(),
@@ -88,19 +111,18 @@ export class JobsService {
       createdAt: now
     };
 
-    this.store.jobs.push(job);
-    this.store.jobHistory.push(history);
-    device.currentJobId = job.id;
-    device.updatedAt = now;
-
-    await this.awsIotService.createIotJob(device.deviceId, {
+    const delivery = await this.awsIotService.createIotJob(device.deviceId, {
+      jobId: job.id,
       type: dto.type,
       s3Key: dto.s3Key,
       firmwareVersion: dto.firmwareVersion,
-      checksum: dto.checksum
+      checksum: dto.checksum,
+      retryCount: 0
     });
-    await this.persistJob(job);
-    await Promise.all([this.persistHistory(history), this.persistDeviceJobState(device)]);
+    history.message = delivery.sentToAws
+      ? 'Job zapisany i potwierdzony przez broker AWS IoT.'
+      : 'Job zapisany lokalnie; transport AWS IoT nie jest skonfigurowany.';
+    await this.commitCreatedJob(job, history, device);
 
     return job;
   }
@@ -110,7 +132,7 @@ export class JobsService {
     if (!job) {
       throw new NotFoundException('Job nie istnieje.');
     }
-    await this.devicesService.getAuthorizedDevice(job.deviceId, user, [
+    const device = await this.devicesService.getAuthorizedDevice(job.deviceId, user, [
       DeviceAccessRole.Owner,
       DeviceAccessRole.Technician,
       DeviceAccessRole.Operator
@@ -120,7 +142,33 @@ export class JobsService {
         'Dla firmware utwórz nowy AWS IoT Job. Ponowne użycie identyfikatora Job jest niedozwolone.'
       );
     }
-    job.retryCount += 1;
+    if (
+      ![JobStatus.Failed, JobStatus.Rejected, JobStatus.Canceled, JobStatus.TimedOut].includes(
+        job.status
+      )
+    ) {
+      throw new BadRequestException('Ponowić można wyłącznie zakończony niepowodzeniem job.');
+    }
+    this.assertNoActiveJob(device, job.id);
+
+    const nextRetryCount = job.retryCount + 1;
+    await this.awsIotService.createIotJob(device.deviceId, {
+      jobId: job.id,
+      type: job.type,
+      s3Key: job.s3Key,
+      firmwareVersion: job.firmwareVersion,
+      checksum: job.checksum,
+      retryCount: nextRetryCount
+    });
+
+    const previous = {
+      retryCount: job.retryCount,
+      status: job.status,
+      updatedAt: job.updatedAt,
+      currentJobId: device.currentJobId,
+      deviceUpdatedAt: device.updatedAt
+    };
+    job.retryCount = nextRetryCount;
     job.status = JobStatus.Retrying;
     job.updatedAt = new Date().toISOString();
     const history: JobHistoryRecord = {
@@ -130,9 +178,178 @@ export class JobsService {
       message: `Ponowienie operacji numer ${job.retryCount}.`,
       createdAt: job.updatedAt
     };
+    device.currentJobId = job.id;
+    device.updatedAt = job.updatedAt;
+    try {
+      await this.persistJob(job);
+      await this.persistHistory(history);
+      await this.persistDeviceJobState(device);
+    } catch (error) {
+      job.retryCount = previous.retryCount;
+      job.status = previous.status;
+      job.updatedAt = previous.updatedAt;
+      device.currentJobId = previous.currentJobId;
+      device.updatedAt = previous.deviceUpdatedAt;
+      throw error;
+    }
     this.store.jobHistory.push(history);
-    await Promise.all([this.persistJob(job), this.persistHistory(history)]);
     return job;
+  }
+
+  async cancel(id: string, user: SessionUser) {
+    await this.store.ready();
+    const job = this.store.jobs.find((entry) => entry.id === id);
+    if (!job) {
+      throw new NotFoundException('Job nie istnieje.');
+    }
+    const device = await this.devicesService.getAuthorizedDevice(job.deviceId, user, [
+      DeviceAccessRole.Owner,
+      DeviceAccessRole.Technician,
+      DeviceAccessRole.Operator
+    ]);
+    if (
+      ![JobStatus.Queued, JobStatus.Downloading, JobStatus.InProgress, JobStatus.Retrying].includes(
+        job.status
+      )
+    ) {
+      throw new BadRequestException(
+        'Anulować można job oczekujący lub wykonywany przed etapem instalacji.'
+      );
+    }
+
+    if (job.awsJobId) {
+      await this.awsIotService.cancelFirmwareJob(job.awsJobId, this.awsThingName(device));
+      try {
+        await this.devicesService.sendCommand(
+          device.id,
+          { type: 'jobs.cancel', value: { jobId: job.awsJobId } },
+          user
+        );
+      } catch {
+        // AWS cancellation remains authoritative if the device is temporarily offline.
+      }
+    } else {
+      await this.devicesService.sendCommand(
+        device.id,
+        { type: 'jobs.cancel', value: { jobId: job.id } },
+        user
+      );
+    }
+
+    const previous = {
+      status: job.status,
+      progressPercent: job.progressPercent,
+      otaPhase: job.otaPhase,
+      updatedAt: job.updatedAt,
+      currentJobId: device.currentJobId,
+      deviceUpdatedAt: device.updatedAt
+    };
+    const canceledAt = new Date().toISOString();
+    job.status = JobStatus.CancelRequested;
+    job.otaPhase = 'CANCEL_REQUESTED';
+    job.updatedAt = canceledAt;
+    device.updatedAt = canceledAt;
+    const history: JobHistoryRecord = {
+      id: randomUUID(),
+      jobId: job.id,
+      status: JobStatus.CancelRequested,
+      message: `Żądanie anulowania przyjęte od ${user.email}; oczekiwanie na potwierdzenie urządzenia lub AWS IoT Jobs.`,
+      createdAt: canceledAt
+    };
+
+    try {
+      await this.persistJob(job);
+      await this.persistHistory(history);
+      await this.persistDeviceJobState(device);
+    } catch (error) {
+      job.status = previous.status;
+      job.progressPercent = previous.progressPercent;
+      job.otaPhase = previous.otaPhase;
+      job.updatedAt = previous.updatedAt;
+      device.currentJobId = previous.currentJobId;
+      device.updatedAt = previous.deviceUpdatedAt;
+      throw error;
+    }
+    this.store.jobHistory.push(history);
+    return job;
+  }
+
+  async createRollback(dto: CreateRollbackJobDto, user: SessionUser) {
+    const device = await this.devicesService.getAuthorizedDevice(dto.deviceId, user, [
+      DeviceAccessRole.Owner
+    ]);
+    if (!device.hardwareUid || device.hardwareUid.toUpperCase() !== dto.hardwareUid.toUpperCase()) {
+      throw new BadRequestException('hardwareUid nie zgadza się z tożsamością urządzenia.');
+    }
+    if (!device.configuration.desired.firmware.allowRollback) {
+      throw new BadRequestException('Rollback nie jest dozwolony w konfiguracji urządzenia.');
+    }
+    if (this.jobCreationInProgress.has(device.id)) {
+      throw new ConflictException('Dla tego urządzenia trwa już tworzenie innego joba.');
+    }
+
+    this.jobCreationInProgress.add(device.id);
+    try {
+      await this.store.ready();
+      this.assertNoActiveJob(device);
+      const firmware = this.store.firmware.find((entry) => entry.id === dto.firmwareId);
+      if (!firmware) throw new NotFoundException('Docelowy pakiet firmware nie istnieje.');
+      const currentVersion = Number(device.firmwareVersion);
+      if (!Number.isSafeInteger(currentVersion) || firmware.imageVersion >= currentVersion) {
+        throw new BadRequestException('Rollback wymaga podpisanej wersji niższej od bieżącej.');
+      }
+      if (
+        firmware.releaseStatus !== FirmwareReleaseStatus.Active ||
+        firmware.storageStatus !== FirmwareStorageStatus.Uploaded ||
+        !firmware.s3Key
+      ) {
+        throw new BadRequestException('Docelowy pakiet rollbacku nie jest aktywny i gotowy w S3.');
+      }
+
+      const createdByUserId = await this.ensurePersistentUser(user);
+      const now = new Date().toISOString();
+      const id = randomUUID();
+      const awsResult = await this.awsIotService.createFirmwareIotJob({
+        thingName: this.awsThingName(device),
+        awsJobId: `rollback-${id}`,
+        s3Key: firmware.s3Key,
+        imageVersion: firmware.imageVersion,
+        packageSize: firmware.sizeBytes,
+        packageSha256: firmware.checksum.slice('sha256:'.length),
+        rollback: { authorized: true, fromVersion: currentVersion }
+      });
+      const job: JobRecord = {
+        id,
+        deviceId: device.id,
+        firmwareId: firmware.id,
+        rollbackAuthorized: true,
+        rollbackFromVersion: currentVersion,
+        awsJobId: awsResult.awsJobId,
+        type: 'FIRMWARE_UPDATE',
+        status: JobStatus.Queued,
+        progressPercent: 0,
+        otaPhase: 'ROLLBACK_QUEUED',
+        s3Key: firmware.s3Key,
+        firmwareVersion: firmware.version,
+        checksum: firmware.checksum,
+        integrityStatus: FirmwareIntegrityStatus.Valid,
+        retryCount: 0,
+        createdByUserId,
+        createdAt: now,
+        updatedAt: now
+      };
+      const history: JobHistoryRecord = {
+        id: randomUUID(),
+        jobId: id,
+        status: JobStatus.Queued,
+        message: `Autoryzowany rollback z obrazu v${currentVersion} do podpisanego obrazu v${firmware.imageVersion}.`,
+        createdAt: now
+      };
+      await this.commitCreatedJob(job, history, device);
+      return job;
+    } finally {
+      this.jobCreationInProgress.delete(device.id);
+    }
   }
 
   async refresh(id: string, user: SessionUser) {
@@ -176,18 +393,16 @@ export class JobsService {
       this.store.jobHistory.push(history);
     }
 
-    if (job.status === JobStatus.Succeeded && job.firmwareVersion) {
-      device.firmwareVersion = job.firmwareVersion;
-    }
-    if (this.isTerminal(job.status)) {
+    const clearsCurrentJob = this.isTerminal(job.status) && device.currentJobId === job.id;
+    if (clearsCurrentJob) {
       device.currentJobId = null;
+      device.updatedAt = job.updatedAt;
     }
-    device.updatedAt = job.updatedAt;
 
     await Promise.all([
       this.persistJob(job),
       history ? this.persistHistory(history) : Promise.resolve(),
-      this.persistDeviceJobState(device)
+      clearsCurrentJob ? this.persistDeviceJobState(device) : Promise.resolve()
     ]);
     return job;
   }
@@ -201,6 +416,11 @@ export class JobsService {
     const firmware = this.store.firmware.find((entry) => entry.id === dto.firmwareId);
     if (!firmware) {
       throw new NotFoundException('Wybrany pakiet firmware nie istnieje.');
+    }
+    if (firmware.releaseStatus === FirmwareReleaseStatus.Deprecated) {
+      throw new BadRequestException(
+        'Wybrane wydanie firmware zostało wycofane i nie może być wdrażane.'
+      );
     }
     if (
       firmware.storageStatus !== FirmwareStorageStatus.Uploaded ||
@@ -256,13 +476,37 @@ export class JobsService {
       createdAt: now
     };
 
+    await this.commitCreatedJob(job, history, device);
+    return job;
+  }
+
+  private assertNoActiveJob(device: DeviceRecord, ignoredJobId?: string) {
+    const active = this.store.jobs.find(
+      (job) => job.deviceId === device.id && job.id !== ignoredJobId && !this.isTerminal(job.status)
+    );
+    if (active) {
+      throw new ConflictException(
+        `Urządzenie ma już aktywny job ${active.id} ze statusem ${active.status}.`
+      );
+    }
+  }
+
+  private async commitCreatedJob(job: JobRecord, history: JobHistoryRecord, device: DeviceRecord) {
+    const previousCurrentJobId = device.currentJobId;
+    const previousUpdatedAt = device.updatedAt;
+    device.currentJobId = job.id;
+    device.updatedAt = job.updatedAt;
+    try {
+      await this.persistJob(job);
+      await this.persistHistory(history);
+      await this.persistDeviceJobState(device);
+    } catch (error) {
+      device.currentJobId = previousCurrentJobId;
+      device.updatedAt = previousUpdatedAt;
+      throw error;
+    }
     this.store.jobs.push(job);
     this.store.jobHistory.push(history);
-    device.currentJobId = job.id;
-    device.updatedAt = now;
-    await this.persistJob(job);
-    await Promise.all([this.persistHistory(history), this.persistDeviceJobState(device)]);
-    return job;
   }
 
   private jobStatusFromAws(status: string, phase: string) {
@@ -351,6 +595,8 @@ export class JobsService {
     const data = {
       deviceId: job.deviceId,
       firmwareId: job.firmwareId ?? null,
+      rollbackAuthorized: job.rollbackAuthorized ?? false,
+      rollbackFromVersion: job.rollbackFromVersion ?? null,
       awsJobId: job.awsJobId ?? null,
       type: job.type,
       status: job.status,

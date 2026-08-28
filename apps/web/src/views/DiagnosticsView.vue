@@ -15,15 +15,25 @@
           Analizuj logi urządzenia, wychwytuj anomalie i uruchamiaj czasową sesję serwisową bez
           utraty kontroli nad systemem.
         </p>
-        <button
-          class="primary-button"
-          type="button"
-          :disabled="isLoading || !selectedDeviceId"
-          @click="refreshSelectedDevice()"
-        >
-          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
-          {{ isLoading ? 'Pobieranie…' : 'Odśwież diagnostykę' }}
-        </button>
+        <div class="toolbar">
+          <button
+            class="primary-button"
+            type="button"
+            :disabled="isLoading || !selectedDeviceId"
+            @click="refreshSelectedDevice()"
+          >
+            <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+            {{ isLoading ? 'Pobieranie…' : 'Odśwież diagnostykę' }}
+          </button>
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="!selectedDeviceId"
+            @click="exportDiagnostics"
+          >
+            <i class="pi pi-download" /> Eksport CSV
+          </button>
+        </div>
       </div>
 
       <div class="diagnostics-overview-stats" aria-label="Podsumowanie diagnostyki">
@@ -312,6 +322,8 @@
         <button class="secondary-button" type="button" @click="resetFilters">Wyczyść filtry</button>
       </div>
     </section>
+
+    <IngestDeadLetterPanel />
   </section>
 </template>
 
@@ -319,7 +331,8 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import AppSelect from '../components/AppSelect.vue';
-import { api } from '../services/api';
+import IngestDeadLetterPanel from '../components/IngestDeadLetterPanel.vue';
+import { api, downloadApi } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
 type LogLevel = 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
@@ -533,6 +546,20 @@ async function resetFilters() {
   filters.level = '';
   filters.limit = 200;
   await loadLogs();
+}
+
+async function exportDiagnostics() {
+  if (!selectedDeviceId.value) return;
+  try {
+    await downloadApi(
+      `/exports?resource=diagnostics&format=csv&deviceId=${encodeURIComponent(selectedDeviceId.value)}`
+    );
+  } catch (exportError) {
+    pageError.value =
+      exportError instanceof Error
+        ? exportError.message
+        : 'Nie udało się wyeksportować diagnostyki.';
+  }
 }
 
 async function changeSelectedDevice() {

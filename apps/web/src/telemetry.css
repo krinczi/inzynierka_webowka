@@ -2,6 +2,7 @@
   display: grid;
   gap: 26px;
   width: 100%;
+  min-width: 0;
   max-width: 1580px;
   margin: 0 auto;
 }
@@ -217,7 +218,7 @@
   padding: 18px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: linear-gradient(145deg, #ffffff, #fbfdfc);
+  background: linear-gradient(145deg, var(--panel-solid), var(--panel));
   box-shadow: var(--shadow-sm);
   transition:
     transform 180ms ease,
@@ -342,7 +343,7 @@
   display: grid;
   gap: 22px;
   border-color: #c7e0dc;
-  background: linear-gradient(145deg, #ffffff, #f7fbfa);
+  background: linear-gradient(145deg, var(--panel-solid), var(--panel));
 }
 
 .telemetry-filter-copy {
@@ -371,7 +372,7 @@
   padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: #ffffff;
+  background: var(--panel-solid);
   color: var(--text-muted);
   font-size: 0.76rem;
   font-weight: 750;
@@ -408,7 +409,7 @@
 .telemetry-input-wrap input {
   min-height: 44px;
   padding-left: 37px;
-  background: #ffffff;
+  background: var(--panel-solid);
 }
 
 .telemetry-filter-actions {
@@ -452,6 +453,11 @@
   border-radius: 14px;
   background: linear-gradient(rgba(11, 131, 120, 0.025) 1px, transparent 1px), #fbfdfd;
   background-size: 100% 48px;
+}
+
+.telemetry-chart-figure {
+  width: 100%;
+  margin: 0;
 }
 
 .telemetry-chart {
@@ -660,6 +666,17 @@
 @media (max-width: 620px) {
   .telemetry-page {
     gap: 22px;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .telemetry-page > *,
+  .telemetry-filter-panel,
+  .telemetry-chart-panel,
+  .telemetry-table-panel,
+  .telemetry-metric-card {
+    min-width: 0;
+    max-width: 100%;
   }
 
   .telemetry-overview {
@@ -751,7 +768,7 @@
     padding: 15px;
     border: 1px solid var(--border);
     border-radius: 13px;
-    background: #ffffff;
+    background: var(--panel-solid);
   }
 
   .telemetry-table td {

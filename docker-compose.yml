@@ -37,6 +37,9 @@ services:
       AWS_IOT_ENDPOINT: ${AWS_IOT_ENDPOINT:-}
       AWS_IOT_TOPIC_PREFIX: ${AWS_IOT_TOPIC_PREFIX:-iot/v1/dev/devices}
       IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:-local-ingest-secret}
+      WORKER_ADMIN_URL: http://worker:3101
+      WORKER_ADMIN_SECRET: ${WORKER_ADMIN_SECRET:-local-worker-admin-secret}
+      PRESENCE_SWEEP_INTERVAL_MS: ${PRESENCE_SWEEP_INTERVAL_MS:-15000}
     ports:
       - '3000:3000'
 
@@ -61,6 +64,9 @@ services:
       AWS_IOT_CA_PATH: ${AWS_IOT_CA_PATH:-}
       IOT_INGEST_SECRET: ${IOT_INGEST_SECRET:-local-ingest-secret}
       API_INTERNAL_URL: http://api:3000/api
+      WORKER_ADMIN_HOST: 0.0.0.0
+      WORKER_ADMIN_PORT: 3101
+      WORKER_ADMIN_SECRET: ${WORKER_ADMIN_SECRET:-local-worker-admin-secret}
 
   web:
     build:

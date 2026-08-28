@@ -7,7 +7,7 @@ import {
   Optional,
   ServiceUnavailableException
 } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
@@ -32,14 +32,35 @@ import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { DecommissionDeviceDto } from './dto/decommission-device.dto';
 import { RetirePreviousCertificateDto } from './dto/retire-previous-certificate.dto';
+import { RecommissionDeviceDto } from './dto/recommission-device.dto';
+import { CreateRecommissionChallengeDto } from './dto/create-recommission-challenge.dto';
 import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
 const INTERACTION_DURATION_MIN_SECONDS = 30;
 const INTERACTION_DURATION_MAX_SECONDS = 1800;
+const DEFAULT_DEVICE_ONLINE_TIMEOUT_MS = 150_000;
+const DEFAULT_COMMAND_ACK_TIMEOUT_MS = 60_000;
+
+function deviceOnlineTimeoutMs() {
+  const configured = Number.parseInt(process.env.DEVICE_ONLINE_TIMEOUT_MS ?? '', 10);
+  return Number.isSafeInteger(configured) && configured >= 30_000
+    ? configured
+    : DEFAULT_DEVICE_ONLINE_TIMEOUT_MS;
+}
+
+function commandAckTimeoutMs() {
+  const configured = Number.parseInt(process.env.COMMAND_ACK_TIMEOUT_MS ?? '', 10);
+  return Number.isSafeInteger(configured) && configured >= 5_000
+    ? configured
+    : DEFAULT_COMMAND_ACK_TIMEOUT_MS;
+}
 
 @Injectable()
 export class DevicesService {
+  private readonly onlineTimeoutMs = deviceOnlineTimeoutMs();
+  private readonly commandAckTimeoutMs = commandAckTimeoutMs();
+
   constructor(
     private readonly store: MockDataStore,
     private readonly awsIotService: AwsIotService,
@@ -65,6 +86,7 @@ export class DevicesService {
   async details(id: string, user: SessionUser) {
     await this.store.ready();
     const device = await this.getAuthorizedDevice(id, user);
+    await this.expireStaleCommands(id);
     const assignments = this.store.assignments.filter((assignment) => assignment.deviceId === id);
     const currentJob = device.currentJobId
       ? this.store.jobs.find((job) => job.id === device.currentJobId)
@@ -138,6 +160,14 @@ export class DevicesService {
       credentialRetirementError: null,
       credentialRetirementUpdatedAt: null,
       credentialRetiredAt: null,
+      decommissionedAt: null,
+      decommissionReason: null,
+      decommissionCloudOnly: false,
+      recommissionedAt: null,
+      recommissionChallengeHash: null,
+      recommissionChallengeExpiresAt: null,
+      recommissionChallengeCreatedByUserId: null,
+      recommissionChallengeConsumedAt: null,
       configuration: {
         desired: {
           telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] },
@@ -224,7 +254,9 @@ export class DevicesService {
         'Status DECOMMISSIONED można nadać wyłącznie przez kontrolowaną procedurę wycofania.'
       );
     }
-    Object.assign(device, dto, { updatedAt: new Date().toISOString() });
+    if (dto.name !== undefined) device.name = dto.name;
+    if (dto.status !== undefined) device.status = dto.status;
+    device.updatedAt = new Date().toISOString();
     await this.persistDevice(device);
     return this.enrichDevice(device);
   }
@@ -246,7 +278,7 @@ export class DevicesService {
   }
 
   async sendCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
-    const ownerOnlyCommand = dto.type.startsWith('lifecycle.');
+    const ownerOnlyCommand = dto.type.startsWith('lifecycle.') || dto.type === 'firmware.rollback';
     const privilegedCommand =
       dto.type.startsWith('interaction.') ||
       dto.type.startsWith('provisioning.') ||
@@ -264,6 +296,14 @@ export class DevicesService {
     const now = new Date();
     if (device.status === DeviceLifecycleStatus.Decommissioned) {
       throw new ConflictException('Nie można wysyłać komend do wycofanego urządzenia.');
+    }
+    if (
+      this.effectiveConnectionStatus(device) !== ConnectionStatus.Online ||
+      !device.awsIotConnected
+    ) {
+      throw new ServiceUnavailableException(
+        'Urządzenie nie ma świeżego połączenia z AWS IoT. Komenda nie została wysłana.'
+      );
     }
     const commandId = dto.commandId ?? `cmd-${randomUUID()}`;
     const commandValue = this.normalizeCommandValue(dto, device);
@@ -489,6 +529,9 @@ export class DevicesService {
       device.debugMode.enabled = false;
       device.debugMode.expiresAt = null;
       device.currentJobId = null;
+      device.decommissionedAt = completedAt;
+      device.decommissionReason = dto.reason.trim();
+      device.decommissionCloudOnly = Boolean(dto.forceCloudOnly);
       device.updatedAt = completedAt;
       const event = {
         id: randomUUID(),
@@ -527,6 +570,128 @@ export class DevicesService {
       await this.persistEvent(event);
       throw error;
     }
+  }
+
+  async recommission(id: string, dto: RecommissionDeviceDto, user: SessionUser) {
+    const device = await this.getAuthorizedDevice(id, user, [DeviceAccessRole.Owner]);
+    if (device.status !== DeviceLifecycleStatus.Decommissioned) {
+      throw new ConflictException('Ponownie dopuścić można wyłącznie wycofane urządzenie.');
+    }
+    if (
+      dto.deviceId !== device.deviceId ||
+      !device.hardwareUid ||
+      dto.hardwareUid.toUpperCase() !== device.hardwareUid.toUpperCase()
+    ) {
+      throw new ConflictException('Device ID lub hardware UID nie zgadza się z urządzeniem.');
+    }
+    if (!dto.localResetConfirmed) {
+      throw new BadRequestException(
+        'Przed ponownym dopuszczeniem potwierdź lokalny reset poświadczeń urządzenia.'
+      );
+    }
+    this.assertRecommissionChallenge(device, dto.challenge);
+
+    const thingName = device.awsThingName ?? device.deviceId;
+    const allowlist = await this.awsIotService.enableProvisioningIdentity({
+      hardwareUid: device.hardwareUid,
+      thingName
+    });
+    const completedAt = new Date().toISOString();
+    device.status = DeviceLifecycleStatus.Inactive;
+    device.connectionStatus = ConnectionStatus.Offline;
+    device.awsIotConnected = false;
+    device.provisioningStatus = ProvisioningStatus.NotStarted;
+    device.credentialState = CredentialState.Empty;
+    device.credentialStateUpdatedAt = completedAt;
+    device.activeCertificateId = null;
+    device.candidateCertificateId = null;
+    device.previousCertificateId = null;
+    device.credentialRetirementStatus = CredentialRetirementStatus.None;
+    device.credentialRetirementError = null;
+    device.credentialRetirementUpdatedAt = null;
+    device.credentialRetiredAt = null;
+    device.currentJobId = null;
+    device.decommissionedAt = null;
+    device.decommissionReason = null;
+    device.decommissionCloudOnly = false;
+    device.recommissionedAt = completedAt;
+    device.recommissionChallengeConsumedAt = completedAt;
+    device.recommissionChallengeHash = null;
+    device.recommissionChallengeExpiresAt = null;
+    device.updatedAt = completedAt;
+    const event = {
+      id: randomUUID(),
+      deviceId: device.id,
+      severity: EventSeverity.Info,
+      code: 'DEVICE_RECOMMISSIONED',
+      message: `Urządzenie ponownie dopuszczono do provisioningu. Powód: ${dto.reason.trim()}`,
+      status: EventStatus.Resolved,
+      createdAt: completedAt
+    };
+    this.store.events.push(event);
+    await this.persistDevice(device);
+    await this.persistEvent(event);
+    return {
+      deviceId: device.deviceId,
+      status: device.status,
+      provisioningStatus: device.provisioningStatus,
+      recommissionedAt: completedAt,
+      allowlistEnabled: allowlist.enabled
+    };
+  }
+
+  async createRecommissionChallenge(
+    id: string,
+    dto: CreateRecommissionChallengeDto,
+    user: SessionUser
+  ) {
+    const device = await this.getAuthorizedDevice(id, user, [DeviceAccessRole.Owner]);
+    if (device.status !== DeviceLifecycleStatus.Decommissioned) {
+      throw new ConflictException('Challenge można utworzyć wyłącznie dla wycofanego urządzenia.');
+    }
+    if (
+      dto.deviceId !== device.deviceId ||
+      !device.hardwareUid ||
+      dto.hardwareUid.toUpperCase() !== device.hardwareUid.toUpperCase()
+    ) {
+      throw new ConflictException('Device ID lub hardware UID nie zgadza się z urządzeniem.');
+    }
+
+    const challenge = `RCM-${randomBytes(24).toString('base64url').toUpperCase()}`;
+    const createdAt = new Date();
+    device.recommissionChallengeHash = this.hashChallenge(challenge);
+    device.recommissionChallengeExpiresAt = new Date(
+      createdAt.getTime() + 10 * 60_000
+    ).toISOString();
+    device.recommissionChallengeCreatedByUserId = user.sub;
+    device.recommissionChallengeConsumedAt = null;
+    device.updatedAt = createdAt.toISOString();
+    await this.persistDevice(device);
+
+    return {
+      challenge,
+      expiresAt: device.recommissionChallengeExpiresAt
+    };
+  }
+
+  private assertRecommissionChallenge(device: DeviceRecord, challenge: string) {
+    if (
+      !device.recommissionChallengeHash ||
+      !device.recommissionChallengeExpiresAt ||
+      device.recommissionChallengeConsumedAt ||
+      new Date(device.recommissionChallengeExpiresAt).getTime() <= Date.now()
+    ) {
+      throw new BadRequestException('Challenge ponownego dopuszczenia wygasł lub został użyty.');
+    }
+    const expected = Buffer.from(device.recommissionChallengeHash, 'hex');
+    const actual = Buffer.from(this.hashChallenge(challenge), 'hex');
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      throw new BadRequestException('Challenge ponownego dopuszczenia jest nieprawidłowy.');
+    }
+  }
+
+  private hashChallenge(challenge: string) {
+    return createHash('sha256').update(challenge.trim(), 'utf8').digest('hex');
   }
 
   async assign(id: string, dto: AssignDeviceDto, user: SessionUser) {
@@ -608,13 +773,43 @@ export class DevicesService {
     const activeJob = device.currentJobId
       ? this.store.jobs.find((job) => job.id === device.currentJobId)
       : null;
+    const connectionStatus = this.effectiveConnectionStatus(device);
     return {
       ...device,
+      connectionStatus,
+      awsIotConnected:
+        connectionStatus === ConnectionStatus.Online ? device.awsIotConnected : false,
       activeJob,
       alarmsCount: this.store.events.filter(
         (event) => event.deviceId === device.id && ['ALARM', 'CRITICAL'].includes(event.severity)
       ).length
     };
+  }
+
+  private effectiveConnectionStatus(device: DeviceRecord) {
+    if (device.connectionStatus !== ConnectionStatus.Online || !device.lastSeenAt) {
+      return ConnectionStatus.Offline;
+    }
+
+    const lastSeenAt = Date.parse(device.lastSeenAt);
+    if (!Number.isFinite(lastSeenAt) || Date.now() - lastSeenAt > this.onlineTimeoutFor(device)) {
+      return ConnectionStatus.Offline;
+    }
+
+    return ConnectionStatus.Online;
+  }
+
+  private onlineTimeoutFor(device: DeviceRecord) {
+    const telemetrySeconds = Number(device.configuration.reported.telemetry.frequencySeconds ?? 0);
+    const keepAliveSeconds = Number(
+      device.configuration.reported.network.mqttKeepAliveSeconds ?? 0
+    );
+    const expectedCadenceSeconds = Math.max(
+      Number.isFinite(telemetrySeconds) ? telemetrySeconds : 0,
+      Number.isFinite(keepAliveSeconds) ? keepAliveSeconds : 0
+    );
+    const adaptiveTimeoutMs = expectedCadenceSeconds * 2_000 + 30_000;
+    return Math.max(this.onlineTimeoutMs, adaptiveTimeoutMs);
   }
 
   private normalizeCommandValue(dto: SendDeviceCommandDto, device: DeviceRecord): unknown {
@@ -662,6 +857,26 @@ export class DevicesService {
         activationId: value.activationId,
         hardwareUid: value.hardwareUid.toUpperCase()
       };
+    }
+
+    if (dto.type === 'provisioning.cancel') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException('Komenda provisioning.cancel wymaga obiektu value.');
+      }
+      const value = dto.value as Record<string, unknown>;
+      const hardwareUid =
+        typeof value.hardwareUid === 'string' ? value.hardwareUid.trim().toUpperCase() : '';
+      if (
+        value.confirm !== true ||
+        typeof value.activationId !== 'string' ||
+        !/^[A-Za-z0-9-]{1,63}$/.test(value.activationId) ||
+        !/^[0-9A-F]{24}$/.test(hardwareUid) ||
+        !device.hardwareUid ||
+        device.hardwareUid.toUpperCase() !== hardwareUid
+      ) {
+        throw new BadRequestException('Nieprawidłowa tożsamość komendy provisioning.cancel.');
+      }
+      return { confirm: true, activationId: value.activationId, hardwareUid };
     }
 
     if (dto.type === 'credentials.rotate') {
@@ -731,6 +946,59 @@ export class DevicesService {
       return { confirm: true, hardwareUid };
     }
 
+    if (dto.type === 'firmware.rollback') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException(
+          'Rollback firmware wymaga obiektu value z potwierdzeniem i hardwareUid.'
+        );
+      }
+      const value = dto.value as Record<string, unknown>;
+      const hardwareUid =
+        typeof value.hardwareUid === 'string' ? value.hardwareUid.trim().toUpperCase() : '';
+      if (value.confirm !== true || !/^[0-9A-F]{24}$/.test(hardwareUid)) {
+        throw new BadRequestException(
+          'Rollback firmware wymaga confirm=true i poprawnego 24-znakowego hardwareUid.'
+        );
+      }
+      if (!device.hardwareUid || device.hardwareUid.toUpperCase() !== hardwareUid) {
+        throw new BadRequestException(
+          'hardwareUid operacji rollback nie zgadza się z tożsamością urządzenia.'
+        );
+      }
+      if (!device.configuration.desired.firmware.allowRollback) {
+        throw new BadRequestException(
+          'Ręczny rollback jest wyłączony w bieżącej konfiguracji urządzenia.'
+        );
+      }
+      if (
+        device.connectionStatus !== ConnectionStatus.Online ||
+        !device.awsIotConnected ||
+        device.provisioningStatus !== ProvisioningStatus.Provisioned
+      ) {
+        throw new BadRequestException(
+          'Ręczny rollback wymaga podłączonego i provisionowanego urządzenia.'
+        );
+      }
+      if (device.currentJobId) {
+        throw new BadRequestException(
+          'Ręczny rollback jest niedostępny podczas wykonywania innego joba.'
+        );
+      }
+
+      return { confirm: true, hardwareUid };
+    }
+
+    if (dto.type === 'jobs.cancel') {
+      if (typeof dto.value !== 'object' || dto.value === null || Array.isArray(dto.value)) {
+        throw new BadRequestException('Anulowanie joba wymaga obiektu value z polem jobId.');
+      }
+      const jobId = (dto.value as Record<string, unknown>).jobId;
+      if (typeof jobId !== 'string' || !/^[A-Za-z0-9_.:-]{1,64}$/.test(jobId)) {
+        throw new BadRequestException('Nieprawidłowy identyfikator joba do anulowania.');
+      }
+      return { jobId };
+    }
+
     return dto.value ?? true;
   }
 
@@ -748,6 +1016,83 @@ export class DevicesService {
     throw new ServiceUnavailableException(
       'STM32 nie potwierdził lokalnego etapu operacji w wymaganym czasie. Stan AWS nie został zmieniony.'
     );
+  }
+
+  async expireStalePresence(now = Date.now()) {
+    await this.store.ready();
+    const changed: Array<{
+      id: string;
+      deviceId: string;
+      status: ConnectionStatus;
+      lastSeenAt: string | null;
+    }> = [];
+
+    for (const device of this.store.devices) {
+      if (
+        device.connectionStatus !== ConnectionStatus.Online ||
+        (device.lastSeenAt &&
+          Number.isFinite(Date.parse(device.lastSeenAt)) &&
+          now - Date.parse(device.lastSeenAt) <= this.onlineTimeoutFor(device))
+      ) {
+        continue;
+      }
+
+      device.connectionStatus = ConnectionStatus.Offline;
+      device.awsIotConnected = false;
+      device.updatedAt = new Date(now).toISOString();
+      await this.persistDevice(device);
+      changed.push({
+        id: device.id,
+        deviceId: device.deviceId,
+        status: ConnectionStatus.Offline,
+        lastSeenAt: device.lastSeenAt
+      });
+    }
+
+    return changed;
+  }
+
+  async expireStaleCommands(deviceId?: string) {
+    await this.store.ready();
+    const now = Date.now();
+    const executedAt = new Date(now).toISOString();
+    const staleCommands = this.store.commands.filter((command) => {
+      const requestedAt = Date.parse(command.requestedAt);
+      return (
+        (!deviceId || command.deviceId === deviceId) &&
+        command.status === CommandStatus.Sent &&
+        Number.isFinite(requestedAt) &&
+        now - requestedAt >= this.commandAckTimeoutMs
+      );
+    });
+
+    for (const command of staleCommands) {
+      command.status = CommandStatus.Failed;
+      command.resultMessage = `Brak potwierdzenia STM32 w czasie ${Math.ceil(
+        this.commandAckTimeoutMs / 1000
+      )} s.`;
+      command.executedAt = executedAt;
+      await this.persistCommand(command);
+
+      const eventId = `${command.id}:timeout`;
+      if (this.store.events.some((event) => event.id === eventId)) {
+        continue;
+      }
+
+      const event = {
+        id: eventId,
+        deviceId: command.deviceId,
+        severity: EventSeverity.Warning,
+        code: 'COMMAND_TIMEOUT',
+        message: `${command.type}: ${command.resultMessage}`,
+        status: EventStatus.New,
+        createdAt: executedAt
+      };
+      this.store.events.push(event);
+      await this.persistEvent(event);
+    }
+
+    return staleCommands.length;
   }
 
   private async persistDevice(device: DeviceRecord) {
@@ -791,6 +1136,14 @@ export class DevicesService {
         credentialRetirementUpdatedAt: this.dateOrNull(device.credentialRetirementUpdatedAt),
         credentialRetiredAt: this.dateOrNull(device.credentialRetiredAt),
         currentJobId: device.currentJobId,
+        decommissionedAt: this.dateOrNull(device.decommissionedAt),
+        decommissionReason: device.decommissionReason,
+        decommissionCloudOnly: device.decommissionCloudOnly,
+        recommissionedAt: this.dateOrNull(device.recommissionedAt),
+        recommissionChallengeHash: device.recommissionChallengeHash,
+        recommissionChallengeExpiresAt: this.dateOrNull(device.recommissionChallengeExpiresAt),
+        recommissionChallengeCreatedByUserId: device.recommissionChallengeCreatedByUserId,
+        recommissionChallengeConsumedAt: this.dateOrNull(device.recommissionChallengeConsumedAt),
         createdAt: new Date(device.createdAt),
         updatedAt: new Date(device.updatedAt)
       },
@@ -827,6 +1180,14 @@ export class DevicesService {
         credentialRetirementUpdatedAt: this.dateOrNull(device.credentialRetirementUpdatedAt),
         credentialRetiredAt: this.dateOrNull(device.credentialRetiredAt),
         currentJobId: device.currentJobId,
+        decommissionedAt: this.dateOrNull(device.decommissionedAt),
+        decommissionReason: device.decommissionReason,
+        decommissionCloudOnly: device.decommissionCloudOnly,
+        recommissionedAt: this.dateOrNull(device.recommissionedAt),
+        recommissionChallengeHash: device.recommissionChallengeHash,
+        recommissionChallengeExpiresAt: this.dateOrNull(device.recommissionChallengeExpiresAt),
+        recommissionChallengeCreatedByUserId: device.recommissionChallengeCreatedByUserId,
+        recommissionChallengeConsumedAt: this.dateOrNull(device.recommissionChallengeConsumedAt),
         updatedAt: new Date(device.updatedAt)
       }
     });

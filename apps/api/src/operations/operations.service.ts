@@ -11,6 +11,7 @@ import {
   SystemRole
 } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
+import { RealtimeGateway } from '../messaging/realtime.gateway';
 
 const DAY_MS = 86_400_000;
 
@@ -43,19 +44,48 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
     process.env.CREDENTIAL_RETIREMENT_GRACE_MS,
     3_600_000
   );
+  private readonly commandMaintenanceIntervalMs = this.shortInterval(
+    process.env.COMMAND_MAINTENANCE_INTERVAL_MS,
+    15_000
+  );
+  private readonly presenceSweepIntervalMs = this.shortInterval(
+    process.env.PRESENCE_SWEEP_INTERVAL_MS,
+    15_000
+  );
   private timer: NodeJS.Timeout | null = null;
   private credentialTimer: NodeJS.Timeout | null = null;
+  private commandTimer: NodeJS.Timeout | null = null;
+  private presenceTimer: NodeJS.Timeout | null = null;
   private credentialMaintenanceRunning = false;
+  private commandMaintenanceRunning = false;
+  private presenceSweepRunning = false;
   private lastRetentionRunAt: string | null = null;
   private lastRetentionError: string | null = null;
+  private lastCommandMaintenanceRunAt: string | null = null;
+  private lastCommandMaintenanceError: string | null = null;
+  private lastPresenceSweepAt: string | null = null;
+  private lastPresenceSweepError: string | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly store: MockDataStore,
-    private readonly devicesService?: DevicesService
+    private readonly devicesService?: DevicesService,
+    private readonly realtime?: RealtimeGateway
   ) {}
 
   onModuleInit() {
+    void this.runCommandMaintenance();
+    this.commandTimer = setInterval(() => {
+      void this.runCommandMaintenance();
+    }, this.commandMaintenanceIntervalMs);
+    this.commandTimer.unref();
+
+    void this.runPresenceSweep();
+    this.presenceTimer = setInterval(() => {
+      void this.runPresenceSweep();
+    }, this.presenceSweepIntervalMs);
+    this.presenceTimer.unref();
+
     if (this.retentionEnabled) {
       this.timer = setInterval(() => {
         void this.runRetention().catch((error) => {
@@ -84,8 +114,12 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy() {
     if (this.timer) clearInterval(this.timer);
     if (this.credentialTimer) clearInterval(this.credentialTimer);
+    if (this.commandTimer) clearInterval(this.commandTimer);
+    if (this.presenceTimer) clearInterval(this.presenceTimer);
     this.timer = null;
     this.credentialTimer = null;
+    this.commandTimer = null;
+    this.presenceTimer = null;
   }
 
   health() {
@@ -143,6 +177,16 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
         rotationAgeDays: this.credentialRotationAgeDays,
         intervalMs: this.credentialMaintenanceIntervalMs,
         retirementGraceMs: this.credentialRetirementGraceMs
+      },
+      commandMaintenance: {
+        intervalMs: this.commandMaintenanceIntervalMs,
+        lastRunAt: this.lastCommandMaintenanceRunAt,
+        lastError: this.lastCommandMaintenanceError
+      },
+      presence: {
+        intervalMs: this.presenceSweepIntervalMs,
+        lastRunAt: this.lastPresenceSweepAt,
+        lastError: this.lastPresenceSweepError
       }
     };
   }
@@ -154,14 +198,24 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
     const telemetryCutoff = new Date(now - this.telemetryRetentionDays * DAY_MS);
     let deletedDiagnostics = 0;
     let deletedTelemetry = 0;
+    let deletedAuthSessions = 0;
 
     if (this.prisma.shouldUsePrisma()) {
-      const [diagnostics, telemetry] = await Promise.all([
+      const [diagnostics, telemetry, authSessions] = await Promise.all([
         this.prisma.diagnosticLog.deleteMany({ where: { createdAt: { lt: diagnosticCutoff } } }),
-        this.prisma.telemetry.deleteMany({ where: { recordedAt: { lt: telemetryCutoff } } })
+        this.prisma.telemetry.deleteMany({ where: { recordedAt: { lt: telemetryCutoff } } }),
+        this.prisma.authSession.deleteMany({
+          where: {
+            OR: [
+              { expiresAt: { lt: new Date(now) } },
+              { revokedAt: { lt: new Date(now - 7 * DAY_MS) } }
+            ]
+          }
+        })
       ]);
       deletedDiagnostics = diagnostics.count;
       deletedTelemetry = telemetry.count;
+      deletedAuthSessions = authSessions.count;
     }
 
     const diagnosticsBefore = this.store.diagnosticLogs.length;
@@ -183,6 +237,7 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
       completedAt: this.lastRetentionRunAt,
       deletedDiagnostics,
       deletedTelemetry,
+      deletedAuthSessions,
       diagnosticCutoff: diagnosticCutoff.toISOString(),
       telemetryCutoff: telemetryCutoff.toISOString()
     };
@@ -283,6 +338,56 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async runCommandMaintenance() {
+    if (this.commandMaintenanceRunning || !this.devicesService) {
+      return { expiredCommands: 0, skipped: true };
+    }
+
+    this.commandMaintenanceRunning = true;
+    try {
+      const expiredCommands = await this.devicesService.expireStaleCommands();
+      this.lastCommandMaintenanceRunAt = new Date().toISOString();
+      this.lastCommandMaintenanceError = null;
+      return { expiredCommands, skipped: false };
+    } catch (error) {
+      this.lastCommandMaintenanceError = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Command maintenance failed: ${this.lastCommandMaintenanceError}`);
+      return { expiredCommands: 0, skipped: false, error: this.lastCommandMaintenanceError };
+    } finally {
+      this.commandMaintenanceRunning = false;
+    }
+  }
+
+  async runPresenceSweep(now = Date.now()) {
+    if (this.presenceSweepRunning || !this.devicesService) {
+      return { devicesMarkedOffline: 0, skipped: true };
+    }
+
+    this.presenceSweepRunning = true;
+    try {
+      const changed = await this.devicesService.expireStalePresence(now);
+      const sweptAt = new Date(now).toISOString();
+      for (const device of changed) {
+        this.realtime?.publish('iot.status', {
+          deviceId: device.deviceId,
+          status: ConnectionStatus.Offline,
+          lastSeenAt: device.lastSeenAt,
+          source: 'presence-timeout',
+          receivedAt: sweptAt
+        });
+      }
+      this.lastPresenceSweepAt = sweptAt;
+      this.lastPresenceSweepError = null;
+      return { devicesMarkedOffline: changed.length, skipped: false };
+    } catch (error) {
+      this.lastPresenceSweepError = error instanceof Error ? error.message : String(error);
+      this.logger.error(`Presence sweep failed: ${this.lastPresenceSweepError}`);
+      return { devicesMarkedOffline: 0, skipped: false, error: this.lastPresenceSweepError };
+    } finally {
+      this.presenceSweepRunning = false;
+    }
+  }
+
   private days(raw: string | undefined, fallback: number) {
     const parsed = Number(raw);
     return Number.isInteger(parsed) && parsed >= 1 && parsed <= 3650 ? parsed : fallback;
@@ -291,5 +396,10 @@ export class OperationsService implements OnModuleInit, OnModuleDestroy {
   private interval(raw: string | undefined, fallback: number) {
     const parsed = Number(raw);
     return Number.isInteger(parsed) && parsed >= 60_000 ? parsed : fallback;
+  }
+
+  private shortInterval(raw: string | undefined, fallback: number) {
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed >= 5_000 ? parsed : fallback;
   }
 }

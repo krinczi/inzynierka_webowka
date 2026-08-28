@@ -9,6 +9,19 @@ export default defineConfig({
   },
   build: {
     outDir: '../../dist/apps/web',
-    emptyOutDir: true
+    emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/node_modules[\\/](echarts|zrender|vue-echarts)/.test(id)) {
+            return 'charts';
+          }
+          if (/node_modules[\\/](@primeuix|primevue)/.test(id)) {
+            return 'ui';
+          }
+          return undefined;
+        }
+      }
+    }
   }
 });

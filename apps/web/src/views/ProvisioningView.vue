@@ -456,6 +456,7 @@
           <span role="columnheader">Ważność</span>
           <span role="columnheader">Próby</span>
           <span role="columnheader">Stan</span>
+          <span role="columnheader">Akcja</span>
         </div>
         <article v-for="token in tokens" :key="token.id" class="provisioning-token-row" role="row">
           <strong role="cell"><i class="pi pi-key" /> {{ token.tokenHint }}</strong>
@@ -466,6 +467,19 @@
             <span :class="['provisioning-status-chip', tokenState(token).tone]">
               {{ tokenState(token).label }}
             </span>
+          </span>
+          <span role="cell" data-label="Akcja">
+            <button
+              v-if="tokenState(token).key === 'active'"
+              class="secondary-button compact-button"
+              type="button"
+              :disabled="revokingTokenId === token.id"
+              @click="revokeToken(token)"
+            >
+              <i :class="revokingTokenId === token.id ? 'pi pi-spin pi-spinner' : 'pi pi-ban'" />
+              Unieważnij
+            </button>
+            <span v-else>—</span>
           </span>
         </article>
       </div>
@@ -512,7 +526,15 @@ interface ProvisioningToken {
   attempts: number;
   lastAttemptAt: string | null;
   nextAttemptAt: string | null;
+  activationPending: boolean;
+  activationStartedAt: string | null;
+  activationHardwareUid: string | null;
   consumedAt: string | null;
+  revokedAt: string | null;
+  revokedByUserId: string | null;
+  revocationCommandId: string | null;
+  revocationStartedAt: string | null;
+  revocationCompletedAt: string | null;
   createdByUserId: string;
   createdAt: string;
 }
@@ -630,6 +652,7 @@ const createdToken = ref<CreatedProvisioningToken | null>(null);
 const activationResult = ref<ActivationResult | null>(null);
 const rotationResult = ref<RotationCommandResult | null>(null);
 const requestPending = ref(false);
+const revokingTokenId = ref('');
 const rotationPending = ref(false);
 const retirementPending = ref(false);
 const isLoading = ref(false);
@@ -769,6 +792,22 @@ async function createToken() {
     requestError.value = error instanceof Error ? error.message : 'Nie udało się utworzyć tokena.';
   } finally {
     requestPending.value = false;
+  }
+}
+
+async function revokeToken(token: ProvisioningToken) {
+  if (!window.confirm(`Unieważnić token ${token.tokenHint}? Tej operacji nie można cofnąć.`))
+    return;
+  revokingTokenId.value = token.id;
+  requestError.value = '';
+  try {
+    await api(`/provisioning/tokens/${token.id}/revoke`, { method: 'POST' });
+    await load();
+  } catch (error) {
+    requestError.value =
+      error instanceof Error ? error.message : 'Nie udało się unieważnić tokena.';
+  } finally {
+    revokingTokenId.value = '';
   }
 }
 
@@ -925,7 +964,25 @@ function rotationStageClass(stage: string, index: number) {
 }
 
 function tokenState(token: ProvisioningToken) {
+  if (token.revokedAt && token.revocationStartedAt && !token.revocationCompletedAt) {
+    return {
+      key: 'revocation-pending',
+      label: 'Unieważniony · oczekuje na urządzenie',
+      tone: 'is-warning'
+    };
+  }
+  if (token.revokedAt && token.revocationCompletedAt) {
+    return {
+      key: 'revoked-confirmed',
+      label: 'Unieważniony · urządzenie wyczyszczone',
+      tone: 'is-error'
+    };
+  }
+  if (token.revokedAt) return { key: 'revoked', label: 'Unieważniony', tone: 'is-error' };
   if (token.consumedAt) return { key: 'consumed', label: 'Wykorzystany', tone: 'is-neutral' };
+  if (token.activationPending) {
+    return { key: 'pending', label: 'Aktywacja trwa', tone: 'is-warning' };
+  }
   if (token.attempts >= token.maxAttempts) {
     return { key: 'blocked', label: 'Zablokowany', tone: 'is-error' };
   }

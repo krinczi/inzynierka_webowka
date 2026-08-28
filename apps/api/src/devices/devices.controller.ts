@@ -8,6 +8,8 @@ import { AssignDeviceDto } from './dto/assign-device.dto';
 import { CreateDeviceDto } from './dto/create-device.dto';
 import { DecommissionDeviceDto } from './dto/decommission-device.dto';
 import { RetirePreviousCertificateDto } from './dto/retire-previous-certificate.dto';
+import { RecommissionDeviceDto } from './dto/recommission-device.dto';
+import { CreateRecommissionChallengeDto } from './dto/create-recommission-challenge.dto';
 import { SendDeviceCommandDto } from './dto/send-device-command.dto';
 import { UpdateDeviceDto } from './dto/update-device.dto';
 
@@ -86,5 +88,23 @@ export class DevicesController {
     @CurrentUser() user: SessionUser
   ) {
     return this.devicesService.decommission(id, dto, user);
+  }
+
+  @Post(':id/recommission')
+  recommission(
+    @Param('id') id: string,
+    @Body() dto: RecommissionDeviceDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.devicesService.recommission(id, dto, user);
+  }
+
+  @Post(':id/recommission/challenge')
+  createRecommissionChallenge(
+    @Param('id') id: string,
+    @Body() dto: CreateRecommissionChallengeDto,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.devicesService.createRecommissionChallenge(id, dto, user);
   }
 }

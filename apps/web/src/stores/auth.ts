@@ -22,6 +22,11 @@ export const useAuthStore = defineStore('auth', {
       this.accessToken = session.accessToken;
       setAccessToken(session.accessToken);
     },
+    clearSession() {
+      this.user = null;
+      this.accessToken = null;
+      setAccessToken(null);
+    },
     async login(email: string, password: string) {
       this.loading = true;
       try {
@@ -64,9 +69,7 @@ export const useAuthStore = defineStore('auth', {
           await api('/auth/logout', { method: 'POST' });
         }
       } finally {
-        this.user = null;
-        this.accessToken = null;
-        setAccessToken(null);
+        this.clearSession();
       }
     }
   }

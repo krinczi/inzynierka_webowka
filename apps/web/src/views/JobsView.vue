@@ -12,10 +12,15 @@
           Uruchamiaj aktualizacje OTA i operacje serwisowe, obserwuj każdą fazę wykonania oraz
           reaguj na błędy bez utraty śladu audytowego.
         </p>
-        <button class="primary-button" type="button" :disabled="isLoading" @click="load(true)">
-          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
-          {{ isLoading ? 'Pobieranie…' : 'Odśwież joby' }}
-        </button>
+        <div class="toolbar">
+          <button class="primary-button" type="button" :disabled="isLoading" @click="load(true)">
+            <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+            {{ isLoading ? 'Pobieranie…' : 'Odśwież joby' }}
+          </button>
+          <button class="secondary-button" type="button" @click="exportJobs">
+            <i class="pi pi-download" /> Eksport CSV
+          </button>
+        </div>
       </div>
 
       <div class="jobs-overview-stats" aria-label="Podsumowanie jobów">
@@ -282,6 +287,16 @@
           <footer>
             <time :datetime="job.updatedAt">Aktualizacja {{ formatDateTime(job.updatedAt) }}</time>
             <button
+              v-if="cancelableStatuses.includes(job.status.toUpperCase())"
+              class="secondary-button compact-button"
+              type="button"
+              :disabled="actionJobId === job.id"
+              @click="cancelJob(job)"
+            >
+              <i :class="actionJobId === job.id ? 'pi pi-spin pi-spinner' : 'pi pi-times'" />
+              Anuluj
+            </button>
+            <button
               v-if="job.awsJobId"
               class="secondary-button compact-button"
               type="button"
@@ -294,7 +309,7 @@
               Odśwież AWS
             </button>
             <button
-              v-else-if="job.type !== 'FIRMWARE_UPDATE'"
+              v-if="job.type !== 'FIRMWARE_UPDATE' && retryableStatuses.includes(job.status)"
               class="secondary-button compact-button"
               type="button"
               :disabled="actionJobId === job.id"
@@ -303,7 +318,7 @@
               <i :class="actionJobId === job.id ? 'pi pi-spin pi-spinner' : 'pi pi-replay'" />
               Ponów
             </button>
-            <span v-else class="job-no-action">
+            <span v-if="shouldShowNoAction(job)" class="job-no-action">
               <i class="pi pi-info-circle" /> Brak AWS Job ID
             </span>
           </footer>
@@ -324,7 +339,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue';
 import AppSelect from '../components/AppSelect.vue';
-import { api } from '../services/api';
+import { api, downloadApi } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
 type JobType = 'FIRMWARE_UPDATE' | 'SERVICE_OPERATION' | 'CONFIG_SYNC' | 'REBOOT';
@@ -341,6 +356,8 @@ interface Job {
   id: string;
   deviceId: string;
   firmwareId?: string;
+  rollbackAuthorized?: boolean;
+  rollbackFromVersion?: number;
   awsJobId?: string;
   type: JobType;
   status: string;
@@ -418,8 +435,19 @@ const form = reactive<{ deviceId: string; type: JobType; firmwareId: string; s3K
   s3Key: ''
 });
 
-const deployableFirmware = computed(() => firmware.value.filter((entry) => entry.deployable));
 const selectedDevice = computed(() => devices.value.find((device) => device.id === form.deviceId));
+const selectedDeviceFirmwareVersion = computed(() => {
+  const version = Number(selectedDevice.value?.firmwareVersion);
+  return Number.isSafeInteger(version) && version >= 0 ? version : null;
+});
+const deployableFirmware = computed(() =>
+  firmware.value.filter(
+    (entry) =>
+      entry.deployable &&
+      selectedDeviceFirmwareVersion.value !== null &&
+      entry.imageVersion > selectedDeviceFirmwareVersion.value
+  )
+);
 const selectedFirmware = computed(() =>
   firmware.value.find((entry) => entry.id === form.firmwareId)
 );
@@ -468,6 +496,13 @@ const createValidation = computed(() => {
     if (!form.firmwareId) errors.push('Wybierz podpisane wydanie firmware.');
     else if (!selectedFirmware.value?.deployable)
       errors.push('Wybrany pakiet nie jest gotowy do wdrożenia.');
+    else if (
+      selectedDeviceFirmwareVersion.value === null ||
+      selectedFirmware.value.imageVersion <= selectedDeviceFirmwareVersion.value
+    )
+      errors.push(
+        'Zwykły job OTA wymaga wersji nowszej od obecnej. Starszy obraz wymaga kontrolowanego rollbacku w repozytorium firmware.'
+      );
   }
   if (form.s3Key.length > 512) errors.push('Parametr operacji jest zbyt długi.');
   return errors;
@@ -487,6 +522,14 @@ const terminalStatuses = [
   'TIMED_OUT'
 ];
 const attentionStatuses = ['FAILED', 'ROLLED_BACK', 'REJECTED', 'TIMED_OUT'];
+const retryableStatuses = ['FAILED', 'REJECTED', 'CANCELED', 'TIMED_OUT'];
+const cancelableStatuses = ['QUEUED', 'DOWNLOADING', 'IN_PROGRESS', 'RETRYING'];
+
+function shouldShowNoAction(job: Job) {
+  const canCancel = cancelableStatuses.includes(job.status.toUpperCase());
+  const canRetry = job.type !== 'FIRMWARE_UPDATE' && retryableStatuses.includes(job.status);
+  return !job.awsJobId && !canCancel && !canRetry;
+}
 
 async function load(showProgress = false) {
   if (showProgress) isLoading.value = true;
@@ -566,6 +609,31 @@ async function refresh(id: string) {
   }
 }
 
+async function cancelJob(job: Job) {
+  if (!window.confirm(`Anulować job ${job.awsJobId ?? shortId(job.id)}?`)) return;
+  actionJobId.value = job.id;
+  message.value = '';
+  errorMessage.value = '';
+  try {
+    await api(`/jobs/${job.id}/cancel`, { method: 'POST' });
+    message.value =
+      'Żądanie anulowania przyjęto. Stan CANCELED pojawi się po potwierdzeniu AWS lub STM32.';
+    await load();
+  } catch (error) {
+    errorMessage.value = error instanceof Error ? error.message : 'Nie udało się anulować joba.';
+  } finally {
+    actionJobId.value = '';
+  }
+}
+
+async function exportJobs() {
+  try {
+    await downloadApi('/exports?resource=jobs&format=csv');
+  } catch (error) {
+    pageError.value = error instanceof Error ? error.message : 'Nie udało się wyeksportować jobów.';
+  }
+}
+
 function resetFilters() {
   searchQuery.value = '';
   statusFilter.value = 'ALL';
@@ -583,6 +651,7 @@ function jobTypeInfo(type: JobType) {
 function jobStatusLabel(status: string) {
   const labels: Record<string, string> = {
     QUEUED: 'W kolejce',
+    CANCEL_REQUESTED: 'Anulowanie…',
     DOWNLOADING: 'Pobieranie',
     INSTALLING: 'Instalacja',
     TRIAL: 'Tryb próbny',
@@ -644,6 +713,15 @@ watch(
     message.value = '';
     errorMessage.value = '';
     if (type === 'FIRMWARE_UPDATE' && !form.firmwareId) {
+      form.firmwareId = deployableFirmware.value[0]?.id ?? '';
+    }
+  }
+);
+
+watch(
+  () => form.deviceId,
+  () => {
+    if (!deployableFirmware.value.some((entry) => entry.id === form.firmwareId)) {
       form.firmwareId = deployableFirmware.value[0]?.id ?? '';
     }
   }

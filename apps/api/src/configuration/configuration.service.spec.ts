@@ -53,11 +53,15 @@ describe('ConfigurationService', () => {
       firmware: { allowRollback: true }
     };
 
-    const result = await service.update(device.id, desired, {
-      sub: user.id,
-      email: user.email,
-      systemRole: user.systemRole
-    });
+    const result = await service.update(
+      device.id,
+      { ...desired, baseVersion: previousVersion },
+      {
+        sub: user.id,
+        email: user.email,
+        systemRole: user.systemRole
+      }
+    );
 
     expect(awsIotService.updateDeviceShadow).toHaveBeenCalledWith(device.deviceId, {
       deviceId: device.deviceId,
@@ -80,6 +84,34 @@ describe('ConfigurationService', () => {
     });
   });
 
+  it('does not publish or create a new version for an unchanged configuration', async () => {
+    const device = store.devices[0];
+    const user = store.users[0];
+    const previousVersion = device.configurationVersion;
+    const previousHistoryLength = store.configurationHistory.length;
+
+    const result = await service.update(
+      device.id,
+      {
+        ...structuredClone(device.configuration.desired),
+        baseVersion: previousVersion
+      },
+      {
+        sub: user.id,
+        email: user.email,
+        systemRole: user.systemRole
+      }
+    );
+
+    expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();
+    expect(device.configurationVersion).toBe(previousVersion);
+    expect(store.configurationHistory).toHaveLength(previousHistoryLength);
+    expect(result).toMatchObject({
+      version: previousVersion,
+      delivery: { sentToAws: false, unchanged: true }
+    });
+  });
+
   it('does not publish a configuration without enabled telemetry metrics', async () => {
     const device = store.devices[0];
     const user = store.users[0];
@@ -89,6 +121,7 @@ describe('ConfigurationService', () => {
         device.id,
         {
           ...device.configuration.desired,
+          baseVersion: device.configurationVersion,
           telemetry: { frequencySeconds: 30, enabledMetrics: [] }
         },
         { sub: user.id, email: user.email, systemRole: user.systemRole }
@@ -127,6 +160,7 @@ describe('ConfigurationService', () => {
         device.id,
         {
           ...device.configuration.desired,
+          baseVersion: device.configurationVersion,
           telemetry: { frequencySeconds: 30, enabledMetrics: ['pressure'] }
         },
         { sub: user.id, email: user.email, systemRole: user.systemRole }
@@ -146,6 +180,7 @@ describe('ConfigurationService', () => {
       device.id,
       {
         ...device.configuration.desired,
+        baseVersion: 3,
         telemetry: {
           ...device.configuration.desired.telemetry,
           frequencySeconds: 46
@@ -176,6 +211,7 @@ describe('ConfigurationService', () => {
         device.id,
         {
           ...device.configuration.desired,
+          baseVersion: device.configurationVersion,
           network: {
             mqttKeepAliveSeconds: 60,
             addressingMode: 'STATIC',
@@ -204,11 +240,15 @@ describe('ConfigurationService', () => {
     service = new ConfigurationService(store, devicesService, awsIotService, prisma);
 
     await expect(
-      service.update(device.id, device.configuration.desired, {
-        sub: user.id,
-        email: user.email,
-        systemRole: user.systemRole
-      })
+      service.update(
+        device.id,
+        { ...device.configuration.desired, baseVersion: device.configurationVersion },
+        {
+          sub: user.id,
+          email: user.email,
+          systemRole: user.systemRole
+        }
+      )
     ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(awsIotService.updateDeviceShadow).not.toHaveBeenCalled();

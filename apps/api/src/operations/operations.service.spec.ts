@@ -4,6 +4,7 @@ import { MockDataStore } from '../common/store/mock-data.store';
 import { ConnectionStatus, CredentialRetirementStatus, CredentialState } from '../common/types';
 import { DevicesService } from '../devices/devices.service';
 import { OperationsService } from './operations.service';
+import { RealtimeGateway } from '../messaging/realtime.gateway';
 
 describe('OperationsService', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -70,6 +71,55 @@ describe('OperationsService', () => {
     expect(result).toMatchObject({ deletedDiagnostics: 1, deletedTelemetry: 1 });
     expect(store.diagnosticLogs.map((entry) => entry.id)).toEqual(['new-log']);
     expect(store.telemetry.map((entry) => entry.id)).toEqual(['new-t']);
+  });
+
+  it('expires stale commands from background maintenance without opening device details', async () => {
+    const store = new MockDataStore();
+    const prisma = {
+      shouldUsePrisma: vi.fn().mockReturnValue(false)
+    } as unknown as PrismaService;
+    const devicesService = {
+      expireStaleCommands: vi.fn().mockResolvedValue(2)
+    } as unknown as DevicesService;
+    const service = new OperationsService(prisma, store, devicesService);
+
+    await expect(service.runCommandMaintenance()).resolves.toEqual({
+      expiredCommands: 2,
+      skipped: false
+    });
+    expect(devicesService.expireStaleCommands).toHaveBeenCalledWith();
+  });
+
+  it('persists stale devices as offline and publishes the transition once', async () => {
+    const store = new MockDataStore();
+    const prisma = { shouldUsePrisma: vi.fn().mockReturnValue(false) } as unknown as PrismaService;
+    const devicesService = {
+      expireStalePresence: vi.fn().mockResolvedValue([
+        {
+          id: 'd1',
+          deviceId: 'stm32-1',
+          status: ConnectionStatus.Offline,
+          lastSeenAt: '2026-08-26T10:00:00.000Z'
+        }
+      ])
+    } as unknown as DevicesService;
+    const realtime = { publish: vi.fn() } as unknown as RealtimeGateway;
+    const service = new OperationsService(prisma, store, devicesService, realtime);
+
+    await expect(service.runPresenceSweep(Date.parse('2026-08-26T10:10:00.000Z'))).resolves.toEqual(
+      {
+        devicesMarkedOffline: 1,
+        skipped: false
+      }
+    );
+    expect(realtime.publish).toHaveBeenCalledWith(
+      'iot.status',
+      expect.objectContaining({
+        deviceId: 'stm32-1',
+        status: 'OFFLINE',
+        source: 'presence-timeout'
+      })
+    );
   });
 
   it('requests age-based credential rotation only for an eligible online device', async () => {

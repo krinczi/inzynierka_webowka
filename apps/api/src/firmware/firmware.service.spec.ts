@@ -2,7 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { MockDataStore } from '../common/store/mock-data.store';
-import { FirmwareStorageStatus } from '../common/types';
+import { FirmwareReleaseStatus, FirmwareStorageStatus, SystemRole } from '../common/types';
 import { FirmwarePackageService } from './firmware-package.service';
 import { FirmwareService } from './firmware.service';
 
@@ -95,5 +95,61 @@ describe('FirmwareService', () => {
       })
     ).rejects.toBeInstanceOf(ConflictException);
     expect(aws.uploadFirmwareArtifact).not.toHaveBeenCalled();
+  });
+
+  it('returns an already uploaded identical package without uploading it to S3 again', async () => {
+    vi.mocked(aws.isFirmwareDistributionConfigured).mockReturnValue(true);
+    store.firmware.push({
+      id: 'existing',
+      ...metadata,
+      s3Key: 'firmware/stm32/v2/existing.ota.bin',
+      storageStatus: FirmwareStorageStatus.Uploaded,
+      createdAt: new Date().toISOString()
+    });
+    const service = new FirmwareService(store, packageService, aws);
+
+    const result = await service.upload({
+      originalname: 'firmware-v2.ota.bin',
+      buffer: Buffer.alloc(4096),
+      size: 4096
+    });
+
+    expect(aws.uploadFirmwareArtifact).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      id: 'existing',
+      deployable: true,
+      storageStatus: FirmwareStorageStatus.Uploaded
+    });
+  });
+
+  it('blocks new deployments while a release is deprecated and allows an explicit restore', async () => {
+    vi.mocked(aws.isFirmwareDistributionConfigured).mockReturnValue(true);
+    store.firmware.push({
+      id: 'existing',
+      ...metadata,
+      s3Key: 'firmware/stm32/v2/existing.ota.bin',
+      storageStatus: FirmwareStorageStatus.Uploaded,
+      releaseStatus: FirmwareReleaseStatus.Active,
+      deprecatedAt: null,
+      deprecatedByUserId: null,
+      createdAt: new Date().toISOString()
+    });
+    const service = new FirmwareService(store, packageService, aws);
+    const user = {
+      sub: 'admin-1',
+      email: 'admin@example.com',
+      systemRole: SystemRole.SystemAdmin
+    };
+
+    await expect(service.deprecate('existing', user)).resolves.toMatchObject({
+      releaseStatus: FirmwareReleaseStatus.Deprecated,
+      deployable: false,
+      deprecatedByUserId: user.sub
+    });
+    await expect(service.restore('existing', user)).resolves.toMatchObject({
+      releaseStatus: FirmwareReleaseStatus.Active,
+      deployable: true,
+      deprecatedAt: null
+    });
   });
 });

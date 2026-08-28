@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -31,5 +31,12 @@ export class ProvisioningController {
   @Post('activate')
   activate(@Body() dto: ActivateDeviceDto, @CurrentUser() user: SessionUser) {
     return this.provisioningService.activate(dto, user);
+  }
+
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  @Post('tokens/:id/revoke')
+  revokeToken(@Param('id') id: string, @CurrentUser() user: SessionUser) {
+    return this.provisioningService.revokeToken(id, user);
   }
 }

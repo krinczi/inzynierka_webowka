@@ -15,15 +15,25 @@
           Definiuj parametry pracy, śledź synchronizację z chmurą i upewnij się, że urządzenie
           zastosowało właściwą wersję ustawień.
         </p>
-        <button
-          class="primary-button"
-          type="button"
-          :disabled="isLoading || !selectedDeviceId"
-          @click="loadData(true, false)"
-        >
-          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
-          {{ isLoading ? 'Pobieranie…' : 'Odśwież stan' }}
-        </button>
+        <div class="toolbar">
+          <button
+            class="primary-button"
+            type="button"
+            :disabled="isLoading || refreshing || !selectedDeviceId"
+            @click="refreshConfiguration"
+          >
+            <i :class="isLoading || refreshing ? 'pi pi-spin pi-spinner' : 'pi pi-download'" />
+            {{ isLoading || refreshing ? 'Pobieranie…' : 'Pobierz konfigurację' }}
+          </button>
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="!selectedDeviceId"
+            @click="exportHistory"
+          >
+            <i class="pi pi-file-export" /> Eksport historii
+          </button>
+        </div>
       </div>
 
       <div class="configuration-overview-stats" aria-label="Podsumowanie konfiguracji">
@@ -336,12 +346,33 @@
         {{ saveError }}
       </p>
 
+      <label class="field configuration-change-reason">
+        <span>Opis zmiany (opcjonalny)</span>
+        <input
+          v-model.trim="changeReason"
+          maxlength="240"
+          placeholder="Np. ograniczenie częstotliwości telemetrii na potrzeby testu"
+        />
+        <small v-if="restoredFromVersion">
+          Przywracasz snapshot v{{ restoredFromVersion }} jako nową wersję konfiguracji.
+        </small>
+      </label>
+
       <footer class="configuration-editor-footer">
         <p>
           <i class="pi pi-info-circle" />
-          Zapis tworzy nową wersję desired; zgodność potwierdzi dopiero stan reported urządzenia.
+          Wysłanie tworzy nową wersję desired; zgodność potwierdzi dopiero stan reported urządzenia.
         </p>
         <div>
+          <button
+            class="secondary-button"
+            type="button"
+            :disabled="refreshing || saving || !configuration"
+            @click="loadReportedIntoForm"
+          >
+            <i class="pi pi-download" />
+            Wczytaj reported
+          </button>
           <button
             class="secondary-button"
             type="button"
@@ -354,11 +385,11 @@
           <button
             class="primary-button"
             type="button"
-            :disabled="saving || !formIsValid || !selectedDeviceId"
+            :disabled="saving || !isDirty || !formIsValid || !selectedDeviceId"
             @click="save"
           >
-            <i :class="saving ? 'pi pi-spin pi-spinner' : 'pi pi-save'" />
-            {{ saving ? 'Zapisywanie…' : 'Zapisz konfigurację' }}
+            <i :class="saving ? 'pi pi-spin pi-spinner' : 'pi pi-send'" />
+            {{ saving ? 'Wysyłanie…' : 'Wyślij konfigurację' }}
           </button>
         </div>
       </footer>
@@ -426,15 +457,35 @@
         <article v-for="entry in history" :key="entry.id">
           <span class="configuration-history-version">v{{ entry.version }}</span>
           <div>
-            <strong>Zmiana konfiguracji</strong>
+            <strong>{{ entry.changeReason || 'Zmiana konfiguracji' }}</strong>
             <span title="Identyfikator użytkownika">
               Operator {{ shortUserId(entry.changedByUserId) }}
+              <template v-if="entry.restoredFromVersion">
+                · przywrócono z v{{ entry.restoredFromVersion }}
+              </template>
             </span>
           </div>
           <time :datetime="entry.createdAt">
             <strong>{{ formatTime(entry.createdAt) }}</strong>
             <span>{{ formatDate(entry.createdAt) }}</span>
           </time>
+          <button
+            class="secondary-button configuration-history-restore"
+            type="button"
+            :disabled="saving || configurationMatches(entry.desired, configuration?.desired)"
+            @click="prepareConfigurationRestore(entry)"
+          >
+            <i
+              :class="
+                configurationMatches(entry.desired, configuration?.desired)
+                  ? 'pi pi-check'
+                  : 'pi pi-history'
+              "
+            />
+            {{
+              configurationMatches(entry.desired, configuration?.desired) ? 'Aktualna' : 'Przywróć'
+            }}
+          </button>
         </article>
       </div>
 
@@ -450,7 +501,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import AppSelect from '../components/AppSelect.vue';
-import { api } from '../services/api';
+import { api, downloadApi } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
 type LogLevel = 'ERROR' | 'WARN' | 'INFO' | 'DEBUG' | 'TRACE';
@@ -510,6 +561,7 @@ interface ConfigurationResponse {
   shadowSync?: boolean;
   delivery?: {
     sentToAws: boolean;
+    unchanged?: boolean;
   };
 }
 
@@ -519,6 +571,8 @@ interface ConfigurationHistoryEntry {
   version: number;
   desired: DeviceConfiguration;
   changedByUserId: string;
+  changeReason: string | null;
+  restoredFromVersion: number | null;
   createdAt: string;
 }
 
@@ -543,10 +597,13 @@ const selectedDeviceId = ref('');
 const configuration = ref<ConfigurationResponse | null>(null);
 const history = ref<ConfigurationHistoryEntry[]>([]);
 const isLoading = ref(false);
+const refreshing = ref(false);
 const saving = ref(false);
 const saveMessage = ref('');
 const saveError = ref('');
 const pageError = ref('');
+const changeReason = ref('');
+const restoredFromVersion = ref<number | null>(null);
 const form = reactive<DeviceConfiguration>({
   telemetry: { frequencySeconds: 30, enabledMetrics: ['temperature', 'voltage'] },
   diagnostics: { logLevel: 'INFO', maxMessageBytes: 512 },
@@ -684,7 +741,7 @@ const validationErrors = computed(() => {
 const formIsValid = computed(() => validationErrors.value.length === 0);
 const isDirty = computed(() => {
   if (!configuration.value) return false;
-  return JSON.stringify(formSnapshot()) !== JSON.stringify(configuration.value.desired);
+  return !configurationMatches(formSnapshot(), configuration.value.desired);
 });
 
 const comparisonRows = computed<ComparisonRow[]>(() => {
@@ -750,24 +807,45 @@ function formSnapshot(): DeviceConfiguration {
   };
 }
 
-function applyDesired(desired: DeviceConfiguration) {
-  form.telemetry.frequencySeconds = desired.telemetry.frequencySeconds;
-  form.telemetry.enabledMetrics = [...desired.telemetry.enabledMetrics];
-  form.diagnostics.logLevel = desired.diagnostics.logLevel;
-  form.diagnostics.maxMessageBytes = desired.diagnostics.maxMessageBytes;
-  form.network.mqttKeepAliveSeconds = desired.network.mqttKeepAliveSeconds;
-  form.network.addressingMode = desired.network.addressingMode;
-  form.network.dhcpFallbackEnabled = desired.network.dhcpFallbackEnabled;
-  form.network.ipv4Address = desired.network.ipv4Address;
-  form.network.subnetMask = desired.network.subnetMask;
-  form.network.gateway = desired.network.gateway;
-  form.network.dnsPrimary = desired.network.dnsPrimary;
-  form.network.dnsSecondary = desired.network.dnsSecondary;
-  form.firmware.allowRollback = desired.firmware.allowRollback;
+function applyConfiguration(source: DeviceConfiguration) {
+  form.telemetry.frequencySeconds = source.telemetry.frequencySeconds;
+  form.telemetry.enabledMetrics = [...source.telemetry.enabledMetrics];
+  form.diagnostics.logLevel = source.diagnostics.logLevel;
+  form.diagnostics.maxMessageBytes = source.diagnostics.maxMessageBytes;
+  form.network.mqttKeepAliveSeconds = source.network.mqttKeepAliveSeconds;
+  form.network.addressingMode = source.network.addressingMode;
+  form.network.dhcpFallbackEnabled = source.network.dhcpFallbackEnabled;
+  form.network.ipv4Address = source.network.ipv4Address;
+  form.network.subnetMask = source.network.subnetMask;
+  form.network.gateway = source.network.gateway;
+  form.network.dnsPrimary = source.network.dnsPrimary;
+  form.network.dnsSecondary = source.network.dnsSecondary;
+  form.firmware.allowRollback = source.firmware.allowRollback;
+}
+
+function configurationMatches(
+  left: DeviceConfiguration | undefined,
+  right: DeviceConfiguration | undefined
+) {
+  return Boolean(left && right && JSON.stringify(left) === JSON.stringify(right));
+}
+
+function prepareConfigurationRestore(entry: ConfigurationHistoryEntry) {
+  applyConfiguration(entry.desired);
+  restoredFromVersion.value = entry.version;
+  changeReason.value = `Przywrócenie ustawień z wersji v${entry.version}`;
+  saveError.value = '';
+  saveMessage.value = `Wczytano wersję v${entry.version}. Sprawdź wartości i wybierz „Wyślij konfigurację”, aby przywrócić ją jako nową wersję.`;
+  requestAnimationFrame(() => {
+    document.getElementById('configuration-editor-title')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start'
+    });
+  });
 }
 
 async function loadData(showLoading = true, overwriteForm = true) {
-  if (!selectedDeviceId.value) return;
+  if (!selectedDeviceId.value) return false;
   const preserveLocalEdits = !overwriteForm && isDirty.value;
   if (showLoading) isLoading.value = true;
   pageError.value = '';
@@ -778,23 +856,53 @@ async function loadData(showLoading = true, overwriteForm = true) {
     ]);
     configuration.value = configurationResult;
     history.value = historyResult;
-    if (!preserveLocalEdits) applyDesired(configurationResult.desired);
+    if (!preserveLocalEdits) applyConfiguration(configurationResult.desired);
+    return true;
   } catch (loadError) {
     pageError.value =
       loadError instanceof Error ? loadError.message : 'Nie udało się pobrać konfiguracji.';
+    return false;
   } finally {
     if (showLoading) isLoading.value = false;
+  }
+}
+
+async function refreshConfiguration() {
+  refreshing.value = true;
+  saveMessage.value = '';
+  saveError.value = '';
+  try {
+    await loadData(false, true);
+    clearChangeMetadata();
+  } finally {
+    refreshing.value = false;
+  }
+}
+
+async function loadReportedIntoForm() {
+  refreshing.value = true;
+  saveMessage.value = '';
+  saveError.value = '';
+  try {
+    const loaded = await loadData(false, false);
+    if (!loaded || !configuration.value) return;
+    applyConfiguration(configuration.value.reported);
+    clearChangeMetadata();
+    saveMessage.value = 'Wczytano stan reported do formularza. Zmiany nie zostały jeszcze wysłane.';
+  } finally {
+    refreshing.value = false;
   }
 }
 
 async function handleDeviceChange() {
   saveMessage.value = '';
   saveError.value = '';
+  clearChangeMetadata();
   await loadData(true, true);
 }
 
 async function save() {
-  if (!selectedDeviceId.value || !formIsValid.value) return;
+  if (!selectedDeviceId.value || !formIsValid.value || !isDirty.value) return;
   saving.value = true;
   saveMessage.value = '';
   saveError.value = '';
@@ -803,13 +911,21 @@ async function save() {
       `/configuration/devices/${selectedDeviceId.value}`,
       {
         method: 'PUT',
-        body: JSON.stringify(formSnapshot())
+        body: JSON.stringify({
+          ...formSnapshot(),
+          baseVersion: configuration.value?.version,
+          changeReason: changeReason.value || undefined,
+          restoredFromVersion: restoredFromVersion.value ?? undefined
+        })
       }
     );
-    saveMessage.value = result.delivery?.sentToAws
-      ? 'Konfiguracja wysłana. Oczekiwanie na potwierdzenie STM32.'
-      : 'Konfiguracja zapisana lokalnie. AWS IoT nie jest skonfigurowany.';
+    saveMessage.value = result.delivery?.unchanged
+      ? 'Konfiguracja jest już aktualna — nie utworzono nowej wersji.'
+      : result.delivery?.sentToAws
+        ? 'Konfiguracja wysłana. Oczekiwanie na potwierdzenie STM32.'
+        : 'Konfiguracja zapisana lokalnie. AWS IoT nie jest skonfigurowany.';
     await loadData(false, true);
+    clearChangeMetadata();
   } catch (error) {
     saveError.value =
       error instanceof Error ? error.message : 'Nie udało się zapisać konfiguracji.';
@@ -819,8 +935,26 @@ async function save() {
 }
 
 function resetForm() {
-  if (configuration.value) applyDesired(configuration.value.desired);
+  if (configuration.value) applyConfiguration(configuration.value.desired);
   saveError.value = '';
+  clearChangeMetadata();
+}
+
+function clearChangeMetadata() {
+  changeReason.value = '';
+  restoredFromVersion.value = null;
+}
+
+async function exportHistory() {
+  if (!selectedDeviceId.value) return;
+  try {
+    await downloadApi(
+      `/exports?resource=configuration&format=csv&deviceId=${encodeURIComponent(selectedDeviceId.value)}`
+    );
+  } catch (error) {
+    pageError.value =
+      error instanceof Error ? error.message : 'Nie udało się wyeksportować historii konfiguracji.';
+  }
 }
 
 async function loadInitialData() {
@@ -873,7 +1007,9 @@ function formatDateTime(value: string) {
 }
 
 onMounted(loadInitialData);
-useRealtimeRefresh(['iot.config.reported', 'iot.status'], () => loadData(false, false));
+useRealtimeRefresh(['iot.config.reported', 'iot.status'], async () => {
+  await loadData(false, false);
+});
 useRealtimeRefresh(['iot.capabilities'], async () => {
   devices.value = await api<Device[]>('/devices');
   await loadData(false, false);

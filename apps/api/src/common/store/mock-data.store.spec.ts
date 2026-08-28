@@ -72,6 +72,7 @@ describe('MockDataStore', () => {
       },
       telemetry: { findMany: telemetryFindMany },
       event: { findMany: vi.fn().mockResolvedValue([]) },
+      eventTransition: { findMany: vi.fn().mockResolvedValue([]) },
       diagnosticLog: { findMany: vi.fn().mockResolvedValue([]) },
       command: { findMany: vi.fn().mockResolvedValue([]) },
       configurationHistory: { findMany: vi.fn().mockResolvedValue([]) },

@@ -23,8 +23,11 @@ import {
   EventSeverity,
   EventStatus,
   FirmwareIntegrityStatus,
+  JobHistoryRecord,
+  JobRecord,
   JobStatus,
   LogLevel,
+  ProvisioningTokenRecord,
   ProvisioningStatus,
   SystemRole,
   TelemetryRecord
@@ -156,6 +159,7 @@ export class IotIngestService {
       payload.provisioning,
       receivedAt
     );
+    await this.reconcileProvisioningToken(device, receivedAt);
 
     if (credentialLifecycleEvent) {
       const event: EventRecord = {
@@ -834,6 +838,40 @@ export class IotIngestService {
           status === CommandStatus.Acked
             ? ProvisioningStatus.Provisioned
             : ProvisioningStatus.Failed;
+        await this.settleProvisioningToken(command.commandId, status, receivedAt);
+      }
+      if (command.type === 'provisioning.cancel') {
+        await this.settleProvisioningRevocation(command.commandId, status, receivedAt);
+      }
+      if (command.type === 'jobs.cancel' && status === CommandStatus.Acked) {
+        const value =
+          command.value && typeof command.value === 'object' && !Array.isArray(command.value)
+            ? (command.value as Record<string, unknown>)
+            : {};
+        const requestedJobId = typeof value.jobId === 'string' ? value.jobId : '';
+        const job = this.store.jobs.find(
+          (entry) =>
+            entry.deviceId === device.id &&
+            entry.status === JobStatus.CancelRequested &&
+            (entry.id === requestedJobId || entry.awsJobId === requestedJobId)
+        );
+        if (job) {
+          job.status = JobStatus.Canceled;
+          job.progressPercent = 100;
+          job.otaPhase = 'CANCELED';
+          job.updatedAt = receivedAt;
+          device.currentJobId = null;
+          const history: JobHistoryRecord = {
+            id: `${job.id}:device-canceled:${command.commandId}`,
+            jobId: job.id,
+            status: JobStatus.Canceled,
+            message: 'STM32 potwierdził przerwanie aktywnego transferu.',
+            createdAt: receivedAt
+          };
+          await this.persistJobResult(job);
+          await this.persistJobHistory(history);
+          this.store.jobHistory.push(history);
+        }
       }
       if (command.type === 'credentials.rotate' && status === CommandStatus.Acked) {
         device.credentialState = CredentialState.RotationRequested;
@@ -954,19 +992,26 @@ export class IotIngestService {
     const job = jobId
       ? this.store.jobs.find((entry) => entry.id === jobId || entry.awsJobId === jobId)
       : null;
+    let history: JobHistoryRecord | null = null;
 
     if (job) {
       job.status = this.jobStatus(payload.status);
       job.progressPercent = this.numberValue(payload.progressPercent) ?? job.progressPercent;
       job.integrityStatus = this.integrityStatus(payload.integrityStatus);
       job.updatedAt = receivedAt;
-      this.store.jobHistory.push({
+      history = {
         id: randomUUID(),
         jobId: job.id,
         status: job.status,
         message: String(payload.message ?? 'Wynik joba odebrany z MQTT.'),
         createdAt: receivedAt
-      });
+      };
+      if (this.isTerminalJobStatus(job.status) && device.currentJobId === job.id) {
+        device.currentJobId = null;
+      }
+      await this.persistJobResult(job);
+      await this.persistJobHistory(history);
+      this.store.jobHistory.push(history);
     }
 
     device.lastSeenAt = receivedAt;
@@ -1042,6 +1087,14 @@ export class IotIngestService {
       credentialRetirementError: null,
       credentialRetirementUpdatedAt: null,
       credentialRetiredAt: null,
+      decommissionedAt: null,
+      decommissionReason: null,
+      decommissionCloudOnly: false,
+      recommissionedAt: null,
+      recommissionChallengeHash: null,
+      recommissionChallengeExpiresAt: null,
+      recommissionChallengeCreatedByUserId: null,
+      recommissionChallengeConsumedAt: null,
       configuration: {
         desired: defaultConfig,
         reported: defaultConfig
@@ -1360,6 +1413,183 @@ export class IotIngestService {
         executedAt: command.executedAt ? new Date(command.executedAt) : null
       }
     });
+  }
+
+  private async settleProvisioningToken(
+    commandId: string,
+    status: CommandStatus,
+    receivedAt: string
+  ) {
+    const token = this.store.provisioningTokens.find(
+      (entry) => entry.activationCommandId === commandId
+    );
+    if (!token || token.consumedAt) {
+      return;
+    }
+
+    if (token.revokedAt) {
+      token.activationCommandId = null;
+      token.activationStartedAt = null;
+      await this.persistProvisioningToken(token);
+      return;
+    }
+
+    if (status === CommandStatus.Acked) {
+      token.consumedAt = receivedAt;
+      token.nextAttemptAt = null;
+    } else {
+      token.activationCommandId = null;
+      token.activationStartedAt = null;
+      token.nextAttemptAt = new Date(
+        Date.parse(receivedAt) + Math.min(2 ** Math.min(token.attempts, 6), 60) * 1000
+      ).toISOString();
+    }
+    await this.persistProvisioningToken(token);
+  }
+
+  private async reconcileProvisioningToken(device: DeviceRecord, receivedAt: string) {
+    if (
+      device.provisioningStatus !== ProvisioningStatus.Provisioned &&
+      device.provisioningStatus !== ProvisioningStatus.Failed
+    ) {
+      return;
+    }
+
+    const pendingTokens = this.store.provisioningTokens.filter(
+      (token) =>
+        token.deviceId === device.id &&
+        token.activationCommandId &&
+        !token.consumedAt &&
+        !token.revokedAt
+    );
+    for (const token of pendingTokens) {
+      if (device.provisioningStatus === ProvisioningStatus.Provisioned) {
+        token.consumedAt = receivedAt;
+        token.nextAttemptAt = null;
+      } else {
+        token.activationCommandId = null;
+        token.activationStartedAt = null;
+        token.nextAttemptAt = new Date(
+          Date.parse(receivedAt) + Math.min(2 ** Math.min(token.attempts, 6), 60) * 1000
+        ).toISOString();
+      }
+      await this.persistProvisioningToken(token);
+    }
+  }
+
+  private async settleProvisioningRevocation(
+    commandId: string,
+    status: CommandStatus,
+    receivedAt: string
+  ) {
+    const token = this.store.provisioningTokens.find(
+      (entry) => entry.revocationCommandId === commandId
+    );
+    if (!token) return;
+    if (status === CommandStatus.Acked) {
+      token.revocationCompletedAt = receivedAt;
+      token.activationCommandId = null;
+      token.activationStartedAt = null;
+    }
+    await this.persistProvisioningToken(token);
+  }
+
+  private async persistProvisioningToken(token: ProvisioningTokenRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.provisioningToken.upsert({
+      where: { id: token.id },
+      create: {
+        id: token.id,
+        deviceId: token.deviceId,
+        tokenHash: token.tokenHash,
+        tokenHint: token.tokenHint,
+        expiresAt: new Date(token.expiresAt),
+        maxAttempts: token.maxAttempts,
+        attempts: token.attempts,
+        lastAttemptAt: token.lastAttemptAt ? new Date(token.lastAttemptAt) : null,
+        nextAttemptAt: token.nextAttemptAt ? new Date(token.nextAttemptAt) : null,
+        activationCommandId: token.activationCommandId,
+        activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
+        activationHardwareUid: token.activationHardwareUid,
+        consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
+        revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
+        revokedByUserId: token.revokedByUserId,
+        revocationCommandId: token.revocationCommandId,
+        revocationStartedAt: token.revocationStartedAt ? new Date(token.revocationStartedAt) : null,
+        revocationCompletedAt: token.revocationCompletedAt
+          ? new Date(token.revocationCompletedAt)
+          : null,
+        createdByUserId: token.createdByUserId,
+        createdAt: new Date(token.createdAt)
+      },
+      update: {
+        attempts: token.attempts,
+        lastAttemptAt: token.lastAttemptAt ? new Date(token.lastAttemptAt) : null,
+        nextAttemptAt: token.nextAttemptAt ? new Date(token.nextAttemptAt) : null,
+        activationCommandId: token.activationCommandId,
+        activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
+        activationHardwareUid: token.activationHardwareUid,
+        consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
+        revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
+        revokedByUserId: token.revokedByUserId,
+        revocationCommandId: token.revocationCommandId,
+        revocationStartedAt: token.revocationStartedAt ? new Date(token.revocationStartedAt) : null,
+        revocationCompletedAt: token.revocationCompletedAt
+          ? new Date(token.revocationCompletedAt)
+          : null
+      }
+    });
+  }
+
+  private async persistJobResult(job: JobRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.job.update({
+      where: { id: job.id },
+      data: {
+        status: job.status,
+        progressPercent: job.progressPercent,
+        integrityStatus: job.integrityStatus,
+        updatedAt: new Date(job.updatedAt)
+      }
+    });
+  }
+
+  private async persistJobHistory(history: JobHistoryRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.jobHistory.upsert({
+      where: { id: history.id },
+      create: {
+        id: history.id,
+        jobId: history.jobId,
+        status: history.status,
+        message: history.message,
+        createdAt: new Date(history.createdAt)
+      },
+      update: {
+        status: history.status,
+        message: history.message
+      }
+    });
+  }
+
+  private isTerminalJobStatus(status: JobStatus) {
+    return [
+      JobStatus.Succeeded,
+      JobStatus.Failed,
+      JobStatus.RolledBack,
+      JobStatus.Rejected,
+      JobStatus.Canceled,
+      JobStatus.TimedOut
+    ].includes(status);
   }
 
   private async persistDiagnosticLog(log: DiagnosticLogRecord) {

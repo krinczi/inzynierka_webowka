@@ -1,4 +1,4 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { AwsIotService } from './aws-iot.service';
@@ -13,5 +13,10 @@ export class AwsController {
   @Get('status')
   status() {
     return this.awsIotService.isConfigured();
+  }
+
+  @Post('reconnect')
+  reconnect() {
+    return this.awsIotService.reconnectMqtt();
   }
 }

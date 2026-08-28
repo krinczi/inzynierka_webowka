@@ -76,6 +76,7 @@ export enum LogLevel {
 
 export enum JobStatus {
   Queued = 'QUEUED',
+  CancelRequested = 'CANCEL_REQUESTED',
   Downloading = 'DOWNLOADING',
   Installing = 'INSTALLING',
   Trial = 'TRIAL',
@@ -100,6 +101,11 @@ export enum FirmwareStorageStatus {
   Uploaded = 'UPLOADED'
 }
 
+export enum FirmwareReleaseStatus {
+  Active = 'ACTIVE',
+  Deprecated = 'DEPRECATED'
+}
+
 export enum ConfigurationSyncStatus {
   Pending = 'PENDING',
   Applied = 'APPLIED',
@@ -110,6 +116,7 @@ export interface SessionUser {
   sub: string;
   email: string;
   systemRole: SystemRole;
+  sid?: string;
 }
 
 export interface UserRecord {
@@ -219,6 +226,14 @@ export interface DeviceRecord {
   credentialRetirementError: string | null;
   credentialRetirementUpdatedAt: string | null;
   credentialRetiredAt: string | null;
+  decommissionedAt: string | null;
+  decommissionReason: string | null;
+  decommissionCloudOnly: boolean;
+  recommissionedAt: string | null;
+  recommissionChallengeHash: string | null;
+  recommissionChallengeExpiresAt: string | null;
+  recommissionChallengeCreatedByUserId: string | null;
+  recommissionChallengeConsumedAt: string | null;
   configuration: {
     desired: DeviceConfiguration;
     reported: DeviceConfiguration;
@@ -241,6 +256,8 @@ export interface ConfigurationHistoryRecord {
   version: number;
   desired: DeviceConfiguration;
   changedByUserId: string;
+  changeReason: string | null;
+  restoredFromVersion: number | null;
   createdAt: string;
 }
 
@@ -263,6 +280,19 @@ export interface EventRecord {
   createdAt: string;
   acknowledgedByUserId?: string;
   acknowledgedAt?: string;
+  resolvedByUserId?: string;
+  resolvedAt?: string;
+  reopenedByUserId?: string;
+  reopenedAt?: string;
+}
+
+export interface EventTransitionRecord {
+  id: string;
+  eventId: string;
+  fromStatus: EventStatus | null;
+  toStatus: EventStatus;
+  actorUserId: string | null;
+  createdAt: string;
 }
 
 export interface DiagnosticLogRecord {
@@ -298,7 +328,15 @@ export interface ProvisioningTokenRecord {
   attempts: number;
   lastAttemptAt: string | null;
   nextAttemptAt: string | null;
+  activationCommandId: string | null;
+  activationStartedAt: string | null;
+  activationHardwareUid: string | null;
   consumedAt: string | null;
+  revokedAt: string | null;
+  revokedByUserId: string | null;
+  revocationCommandId: string | null;
+  revocationStartedAt: string | null;
+  revocationCompletedAt: string | null;
   createdByUserId: string;
   createdAt: string;
 }
@@ -310,6 +348,8 @@ export interface JobRecord {
   status: JobStatus;
   progressPercent: number;
   firmwareId?: string;
+  rollbackAuthorized?: boolean;
+  rollbackFromVersion?: number;
   awsJobId?: string;
   otaPhase?: string;
   s3Key?: string;
@@ -341,5 +381,8 @@ export interface FirmwareRecord {
   signingKeyFingerprint: string;
   s3Key?: string;
   storageStatus: FirmwareStorageStatus;
+  releaseStatus: FirmwareReleaseStatus;
+  deprecatedAt: string | null;
+  deprecatedByUserId: string | null;
   createdAt: string;
 }

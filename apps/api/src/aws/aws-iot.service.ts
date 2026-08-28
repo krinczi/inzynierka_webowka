@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import {
+  CancelJobExecutionCommand,
   CreateJobCommand,
   DescribeCertificateCommand,
   DescribeJobExecutionCommand,
@@ -37,6 +38,9 @@ export class AwsIotService {
   readonly sqs = new SQSClient({ region: this.region });
   private mqttClient: MqttClient | null = null;
   private mqttConnection: Promise<MqttClient> | null = null;
+  private mqttState: 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'DEGRADED' = 'IDLE';
+  private lastMqttConnectedAt: string | null = null;
+  private lastMqttErrorAt: string | null = null;
   private readonly mqttConnectTimeoutMs = this.positiveTimeout(
     process.env.AWS_IOT_CONNECT_TIMEOUT_MS,
     10_000
@@ -58,8 +62,25 @@ export class AwsIotService {
       firmwareBucketConfigured: Boolean(this.firmwareBucket),
       firmwareDistributionConfigured: this.isFirmwareDistributionConfigured(),
       telemetryQueueConfigured: Boolean(this.telemetryQueueUrl),
-      provisioningAllowlistConfigured: Boolean(this.allowedDevicesTable)
+      provisioningAllowlistConfigured: Boolean(this.allowedDevicesTable),
+      connectionState: this.mqttConnectionState(),
+      lastConnectedAt: this.lastMqttConnectedAt,
+      lastErrorAt: this.lastMqttErrorAt
     };
+  }
+
+  async reconnectMqtt() {
+    if (!this.iotEndpoint || !this.mqttCredentialPath('CERT') || !this.mqttCredentialPath('KEY')) {
+      return this.isConfigured();
+    }
+    try {
+      await this.getMqttClient();
+      return this.isConfigured();
+    } catch {
+      throw new ServiceUnavailableException(
+        'Nie udało się odtworzyć połączenia z AWS IoT. Aplikacja ponowi próbę przy następnej operacji.'
+      );
+    }
   }
 
   isFirmwareDistributionConfigured() {
@@ -107,6 +128,7 @@ export class AwsIotService {
     imageVersion: number;
     packageSize: number;
     packageSha256: string;
+    rollback?: { authorized: true; fromVersion: number };
   }) {
     if (!this.firmwareBucket) {
       throw new ServiceUnavailableException(
@@ -143,7 +165,13 @@ export class AwsIotService {
           version: input.imageVersion,
           url: artifactUrl,
           size: input.packageSize,
-          sha256: input.packageSha256
+          sha256: input.packageSha256,
+          ...(input.rollback
+            ? {
+                rollbackAuthorized: 1,
+                rollbackFromVersion: input.rollback.fromVersion
+              }
+            : {})
         }
       };
 
@@ -191,6 +219,24 @@ export class AwsIotService {
       const reason = error instanceof Error ? error.message : String(error);
       console.error('AWS IoT job status refresh failed', { awsJobId, thingName, reason });
       throw new ServiceUnavailableException('Nie udało się pobrać bieżącego statusu AWS IoT Job.');
+    }
+  }
+
+  async cancelFirmwareJob(awsJobId: string, thingName: string) {
+    try {
+      await this.iot.send(
+        new CancelJobExecutionCommand({
+          jobId: awsJobId,
+          thingName,
+          force: true,
+          statusDetails: { reason: 'Canceled by IoT Manager operator' }
+        })
+      );
+      return { canceled: true };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT job cancellation failed', { awsJobId, thingName, reason });
+      throw new ServiceUnavailableException('Nie udało się anulować wykonania AWS IoT Job.');
     }
   }
 
@@ -394,6 +440,45 @@ export class AwsIotService {
     }
   }
 
+  async enableProvisioningIdentity(input: { hardwareUid: string; thingName: string }) {
+    if (!this.allowedDevicesTable) {
+      throw new ServiceUnavailableException(
+        'AWS_IOT_ALLOWED_DEVICES_TABLE nie jest skonfigurowany. Ponowne dopuszczenie urządzenia zostało przerwane.'
+      );
+    }
+
+    try {
+      await this.dynamodb.send(
+        new UpdateItemCommand({
+          TableName: this.allowedDevicesTable,
+          Key: { hardwareUid: { S: input.hardwareUid } },
+          ConditionExpression: 'attribute_exists(hardwareUid) AND thingName = :thingName',
+          UpdateExpression: 'SET #enabled = :enabled REMOVE decommissionedAt',
+          ExpressionAttributeNames: { '#enabled': 'enabled' },
+          ExpressionAttributeValues: {
+            ':enabled': { BOOL: true },
+            ':thingName': { S: input.thingName }
+          }
+        })
+      );
+      return { enabled: true };
+    } catch (error) {
+      if (error instanceof Error && error.name === 'ConditionalCheckFailedException') {
+        throw new ConflictException(
+          'UID nie istnieje w allowliście albo jest przypisany do innego Thing.'
+        );
+      }
+      const reason = error instanceof Error ? error.message : String(error);
+      console.error('AWS IoT provisioning identity enable failed', {
+        thingName: input.thingName,
+        reason
+      });
+      throw new ServiceUnavailableException(
+        'Nie udało się ponownie włączyć UID w allowliście provisioningowej.'
+      );
+    }
+  }
+
   private async listAllThingPrincipals(thingName: string) {
     const principals: string[] = [];
     let nextToken: string | undefined;
@@ -462,7 +547,7 @@ export class AwsIotService {
       const reason = error instanceof Error ? error.message : String(error);
       console.error('AWS IoT MQTT publish failed', { topic, reason });
       throw new ServiceUnavailableException(
-        'AWS IoT MQTT is temporarily unavailable. The message was not acknowledged by the broker.'
+        'AWS IoT MQTT jest chwilowo niedostępny. Broker nie potwierdził wiadomości. Operacja nie została zastosowana i można ją bezpiecznie ponowić.'
       );
     }
 
@@ -490,8 +575,18 @@ export class AwsIotService {
       return this.mqttConnection;
     }
 
+    this.mqttState = 'CONNECTING';
+    let options: IClientOptions;
+    try {
+      options = this.mqttOptions();
+    } catch (error) {
+      this.mqttState = 'DEGRADED';
+      this.lastMqttErrorAt = new Date().toISOString();
+      throw error;
+    }
+
     const connection = new Promise<MqttClient>((resolve, reject) => {
-      const client = connect(`mqtts://${this.iotEndpoint}:8883`, this.mqttOptions());
+      const client = connect(`mqtts://${this.iotEndpoint}:8883`, options);
       let settled = false;
 
       const cleanupInitialListeners = () => {
@@ -509,6 +604,8 @@ export class AwsIotService {
         settled = true;
         cleanupInitialListeners();
         this.mqttConnection = null;
+        this.mqttState = 'DEGRADED';
+        this.lastMqttErrorAt = new Date().toISOString();
         client.end(true);
         reject(error);
       };
@@ -522,6 +619,9 @@ export class AwsIotService {
         cleanupInitialListeners();
         this.mqttClient = client;
         this.mqttConnection = null;
+        this.mqttState = 'CONNECTED';
+        this.lastMqttConnectedAt = new Date().toISOString();
+        this.lastMqttErrorAt = null;
         console.log(`AWS IoT MQTT publisher connected as ${this.mqttClientId}.`);
         resolve(client);
       };
@@ -545,11 +645,22 @@ export class AwsIotService {
         if (this.mqttClient === client) {
           this.mqttClient = null;
         }
+        this.mqttState = 'DEGRADED';
+        this.lastMqttErrorAt = new Date().toISOString();
       });
     });
 
     this.mqttConnection = connection;
     return connection;
+  }
+
+  private mqttConnectionState() {
+    if (this.mqttClient?.connected) return 'CONNECTED' as const;
+    if (this.mqttConnection) return 'CONNECTING' as const;
+    if (!this.iotEndpoint || !this.mqttCredentialPath('CERT') || !this.mqttCredentialPath('KEY')) {
+      return 'DISABLED' as const;
+    }
+    return this.mqttState;
   }
 
   private mqttOptions(): IClientOptions {

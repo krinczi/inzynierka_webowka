@@ -7,6 +7,7 @@ import { JobsService } from './jobs.service';
 @Module({
   imports: [DevicesModule, AwsModule],
   controllers: [JobsController],
-  providers: [JobsService]
+  providers: [JobsService],
+  exports: [JobsService]
 })
 export class JobsModule {}

@@ -390,3 +390,47 @@
 :root[data-theme='dark'] .fleet-ring {
   box-shadow: none;
 }
+
+/* Loaded after dashboard.css, so the final mobile rules must live here. */
+@media (max-width: 720px) {
+  .dashboard-page {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+  }
+
+  .dashboard-command {
+    display: flex;
+    width: 100%;
+    min-height: auto;
+    max-width: 100%;
+    padding: 24px 20px;
+    flex-direction: column;
+  }
+
+  .dashboard-command-copy,
+  .fleet-pulse-card {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .fleet-pulse-card {
+    display: grid;
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+
+  .fleet-pulse-header,
+  .fleet-pulse-footer,
+  .fleet-ring {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .fleet-pulse-footer {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+}

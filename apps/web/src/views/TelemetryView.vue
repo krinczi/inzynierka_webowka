@@ -1,5 +1,5 @@
 <template>
-  <section class="telemetry-page" :class="{ 'is-loading': isLoading }">
+  <section class="telemetry-page" :class="{ 'is-loading': isLoading }" :aria-busy="isLoading">
     <header class="telemetry-overview">
       <div class="telemetry-overview-copy">
         <div class="telemetry-overview-meta">
@@ -15,10 +15,15 @@
           Obserwuj kondycję urządzeń, porównuj trendy i szybko zawężaj dane do interesującego Cię
           pomiaru.
         </p>
-        <button class="primary-button" type="button" :disabled="isLoading" @click="loadAll()">
-          <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
-          {{ isLoading ? 'Pobieranie…' : 'Odśwież dane' }}
-        </button>
+        <div class="toolbar">
+          <button class="primary-button" type="button" :disabled="isLoading" @click="loadAll()">
+            <i :class="isLoading ? 'pi pi-spin pi-spinner' : 'pi pi-refresh'" />
+            {{ isLoading ? 'Pobieranie…' : 'Odśwież dane' }}
+          </button>
+          <button class="secondary-button" type="button" @click="exportTelemetry">
+            <i class="pi pi-download" /> Eksport CSV
+          </button>
+        </div>
       </div>
 
       <div class="telemetry-overview-stats" aria-label="Podsumowanie telemetrii">
@@ -178,7 +183,7 @@
       </div>
 
       <div v-if="telemetry.length" class="telemetry-chart-wrap">
-        <VChart class="telemetry-chart" :option="chartOption" autoresize />
+        <TelemetryTrendChart :option="chartOption" :description="chartDescription" />
       </div>
       <div v-else class="telemetry-chart-empty">
         <i class="pi pi-chart-line" />
@@ -198,6 +203,9 @@
 
       <div v-if="telemetry.length" class="telemetry-table-scroll">
         <table class="telemetry-table">
+          <caption class="sr-only">
+            Rejestr odczytów telemetrycznych. Najświeższe próbki są wyświetlane jako pierwsze.
+          </caption>
           <thead>
             <tr>
               <th>Urządzenie</th>
@@ -247,18 +255,15 @@
 </template>
 
 <script setup lang="ts">
-import { LineChart } from 'echarts/charts';
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
-import { use } from 'echarts/core';
-import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsOption } from 'echarts';
-import { computed, onMounted, reactive, ref } from 'vue';
-import VChart from 'vue-echarts';
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue';
 import AppSelect from '../components/AppSelect.vue';
-import { api } from '../services/api';
+import { api, downloadApi } from '../services/api';
 import { useRealtimeRefresh } from '../services/realtime';
 
-use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, LegendComponent]);
+const TelemetryTrendChart = defineAsyncComponent(
+  () => import('../components/TelemetryTrendChart.vue')
+);
 
 interface Device {
   id: string;
@@ -501,6 +506,19 @@ async function loadAll(showLoading = true) {
       loadError instanceof Error ? loadError.message : 'Nie udało się pobrać telemetrii.';
   } finally {
     if (showLoading) isLoading.value = false;
+  }
+}
+
+async function exportTelemetry() {
+  const params = new URLSearchParams({ resource: 'telemetry', format: 'csv' });
+  if (filters.deviceId) params.set('deviceId', filters.deviceId);
+  try {
+    await downloadApi(`/exports?${params.toString()}`);
+  } catch (exportError) {
+    error.value =
+      exportError instanceof Error
+        ? exportError.message
+        : 'Nie udało się wyeksportować telemetrii.';
   }
 }
 

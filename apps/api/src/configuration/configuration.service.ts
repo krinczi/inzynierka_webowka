@@ -1,10 +1,18 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional
+} from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import {
   ConfigurationSyncStatus,
+  ConfigurationHistoryRecord,
   DeviceAccessRole,
   DeviceConfiguration,
   DeviceRecord,
@@ -51,6 +59,18 @@ export class ConfigurationService {
       DeviceAccessRole.Operator
     ]);
     await this.assertPersistentDeviceExists(device);
+    const currentVersion = Math.max(
+      device.configurationVersion,
+      device.configurationSync.requestVersion,
+      device.configurationSync.reportedVersion
+    );
+    if (dto.baseVersion !== currentVersion) {
+      throw new ConflictException({
+        message:
+          'Konfiguracja została w międzyczasie zmieniona. Pobierz bieżącą wersję i ponów zapis.',
+        currentVersion
+      });
+    }
     const desired: DeviceConfiguration = {
       telemetry: dto.telemetry ?? device.configuration.desired.telemetry,
       diagnostics: dto.diagnostics ?? device.configuration.desired.diagnostics,
@@ -74,7 +94,34 @@ export class ConfigurationService {
     }
     validateNetworkConfiguration(desired.network);
 
-    const nextVersion = this.nextConfigurationVersion(device);
+    const restoredFrom = dto.restoredFromVersion
+      ? this.store.configurationHistory.find(
+          (entry) => entry.deviceId === deviceId && entry.version === dto.restoredFromVersion
+        )
+      : undefined;
+    if (dto.restoredFromVersion && !restoredFrom) {
+      throw new BadRequestException('Wskazana wersja konfiguracji nie istnieje.');
+    }
+    if (restoredFrom && !this.configurationsEqual(desired, restoredFrom.desired)) {
+      throw new BadRequestException(
+        'Przywracana konfiguracja nie jest zgodna ze wskazaną wersją historii.'
+      );
+    }
+
+    if (this.configurationsEqual(desired, device.configuration.desired)) {
+      return {
+        version: device.configurationVersion,
+        desired: device.configuration.desired,
+        reported: device.configuration.reported,
+        sync: device.configurationSync,
+        delivery: {
+          sentToAws: false,
+          unchanged: true
+        }
+      };
+    }
+
+    const nextVersion = currentVersion + 1;
     const desiredMessage = buildDesiredConfigurationMessage(device.deviceId, nextVersion, desired);
     const delivery = await this.awsIotService.updateDeviceShadow(device.deviceId, desiredMessage);
     const changedAt = new Date().toISOString();
@@ -84,6 +131,12 @@ export class ConfigurationService {
       version: nextVersion,
       desired,
       changedByUserId: user.sub,
+      changeReason:
+        dto.changeReason?.trim() ||
+        (dto.restoredFromVersion
+          ? `Przywrócenie konfiguracji z wersji v${dto.restoredFromVersion}.`
+          : 'Ręczna zmiana konfiguracji.'),
+      restoredFromVersion: dto.restoredFromVersion ?? null,
       createdAt: changedAt
     };
 
@@ -101,6 +154,7 @@ export class ConfigurationService {
     device.updatedAt = changedAt;
     this.store.configurationHistory.push(historyEntry);
     await this.persistConfiguration(device);
+    await this.persistHistoryEntry(historyEntry);
 
     return {
       version: device.configurationVersion,
@@ -109,6 +163,31 @@ export class ConfigurationService {
       sync: device.configurationSync,
       delivery
     };
+  }
+
+  private async persistHistoryEntry(entry: ConfigurationHistoryRecord) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+
+    await this.prisma.configurationHistory.upsert({
+      where: { id: entry.id },
+      create: {
+        id: entry.id,
+        deviceId: entry.deviceId,
+        version: entry.version,
+        desired: JSON.parse(JSON.stringify(entry.desired)),
+        changedByUserId: entry.changedByUserId,
+        changeReason: entry.changeReason,
+        restoredFromVersion: entry.restoredFromVersion,
+        createdAt: new Date(entry.createdAt)
+      },
+      update: {
+        desired: JSON.parse(JSON.stringify(entry.desired)),
+        changeReason: entry.changeReason,
+        restoredFromVersion: entry.restoredFromVersion
+      }
+    });
   }
 
   private async persistConfiguration(
@@ -160,5 +239,9 @@ export class ConfigurationService {
         device.configurationSync.reportedVersion
       ) + 1
     );
+  }
+
+  private configurationsEqual(left: DeviceConfiguration, right: DeviceConfiguration) {
+    return isDeepStrictEqual(left, right);
   }
 }

@@ -12,6 +12,7 @@ import {
   IsString,
   Matches,
   Max,
+  MaxLength,
   Min,
   ValidateNested
 } from 'class-validator';
@@ -78,6 +79,20 @@ class FirmwareConfigurationDto {
 }
 
 export class UpdateConfigurationDto {
+  @IsInt()
+  @Min(1)
+  baseVersion!: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(240)
+  changeReason?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  restoredFromVersion?: number;
+
   @IsOptional()
   @ValidateNested()
   @Type(() => TelemetryConfigurationDto)

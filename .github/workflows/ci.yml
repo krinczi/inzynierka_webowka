@@ -22,6 +22,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run test:system
       - run: docker build -f Dockerfile.api -t iot-api:ci .
       - run: docker build -f Dockerfile.worker -t iot-worker:ci .
       - run: docker build -f Dockerfile.web -t iot-web:ci .

@@ -1,10 +1,11 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AwsIotService } from '../aws/aws-iot.service';
 import { MockDataStore } from '../common/store/mock-data.store';
 import {
   ConnectionStatus,
   DeviceLifecycleStatus,
+  FirmwareIntegrityStatus,
   FirmwareStorageStatus,
   JobStatus,
   LogLevel,
@@ -119,14 +120,18 @@ describe('JobsService firmware OTA', () => {
     } as unknown as MockDataStore;
     devices = {
       getAuthorizedDevice: vi.fn().mockResolvedValue(device),
-      list: vi.fn()
+      list: vi.fn(),
+      sendCommand: vi.fn().mockResolvedValue({ sentToAws: true })
     } as unknown as DevicesService;
     aws = {
+      createIotJob: vi.fn().mockResolvedValue({ sentToAws: true, topic: 'jobs/topic' }),
       isFirmwareDistributionConfigured: vi.fn().mockReturnValue(true),
       createFirmwareIotJob: vi.fn().mockResolvedValue({
         sentToAws: true,
         awsJobId: 'ota-aws-job-id'
-      })
+      }),
+      describeFirmwareJob: vi.fn(),
+      cancelFirmwareJob: vi.fn().mockResolvedValue({ canceled: true })
     } as unknown as AwsIotService;
   });
 
@@ -247,5 +252,159 @@ describe('JobsService firmware OTA', () => {
       )
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(aws.createFirmwareIotJob).not.toHaveBeenCalled();
+  });
+
+  it('does not leave a local ghost job when publishing a generic job fails', async () => {
+    vi.mocked(aws.createIotJob).mockRejectedValue(new Error('AWS unavailable'));
+    const service = new JobsService(store, devices, aws);
+
+    await expect(service.create({ deviceId: device.id, type: 'REBOOT' }, user)).rejects.toThrow(
+      'AWS unavailable'
+    );
+
+    expect(store.jobs).toHaveLength(0);
+    expect(store.jobHistory).toHaveLength(0);
+    expect(device.currentJobId).toBeNull();
+  });
+
+  it('rejects a second active job for the same device', async () => {
+    store.jobs.push({
+      id: 'active-job',
+      deviceId: device.id,
+      type: 'REBOOT',
+      status: JobStatus.InProgress,
+      progressPercent: 10,
+      integrityStatus: FirmwareIntegrityStatus.Pending,
+      retryCount: 0,
+      createdByUserId: user.sub,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    const service = new JobsService(store, devices, aws);
+
+    await expect(
+      service.create({ deviceId: device.id, type: 'REBOOT' }, user)
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(aws.createIotJob).not.toHaveBeenCalled();
+  });
+
+  it('republishes a failed generic job before marking it as retrying', async () => {
+    const failedJob = {
+      id: 'failed-job',
+      deviceId: device.id,
+      type: 'REBOOT' as const,
+      status: JobStatus.Failed,
+      progressPercent: 100,
+      integrityStatus: FirmwareIntegrityStatus.Pending,
+      retryCount: 0,
+      createdByUserId: user.sub,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    store.jobs.push(failedJob);
+    const service = new JobsService(store, devices, aws);
+
+    const result = await service.retry(failedJob.id, user);
+
+    expect(aws.createIotJob).toHaveBeenCalledWith(
+      device.deviceId,
+      expect.objectContaining({ jobId: failedJob.id, type: 'REBOOT', retryCount: 1 })
+    );
+    expect(result).toMatchObject({ status: JobStatus.Retrying, retryCount: 1 });
+    expect(device.currentJobId).toBe(failedJob.id);
+  });
+
+  it('keeps a failed job unchanged when its retry cannot be published', async () => {
+    const failedAt = new Date().toISOString();
+    const failedJob = {
+      id: 'failed-job',
+      deviceId: device.id,
+      type: 'REBOOT' as const,
+      status: JobStatus.Failed,
+      progressPercent: 100,
+      integrityStatus: FirmwareIntegrityStatus.Pending,
+      retryCount: 0,
+      createdByUserId: user.sub,
+      createdAt: failedAt,
+      updatedAt: failedAt
+    };
+    store.jobs.push(failedJob);
+    vi.mocked(aws.createIotJob).mockRejectedValue(new Error('AWS unavailable'));
+    const service = new JobsService(store, devices, aws);
+
+    await expect(service.retry(failedJob.id, user)).rejects.toThrow('AWS unavailable');
+    expect(failedJob).toMatchObject({
+      status: JobStatus.Failed,
+      retryCount: 0,
+      updatedAt: failedAt
+    });
+    expect(store.jobHistory).toHaveLength(0);
+  });
+
+  it('cancels the AWS execution and tells the STM32 to abort the matching transfer', async () => {
+    const activeJob = {
+      id: 'local-job-id',
+      awsJobId: 'aws-job-id',
+      deviceId: device.id,
+      type: 'FIRMWARE_UPDATE' as const,
+      status: JobStatus.Downloading,
+      progressPercent: 40,
+      otaPhase: 'DOWNLOADING',
+      integrityStatus: FirmwareIntegrityStatus.Valid,
+      retryCount: 0,
+      createdByUserId: user.sub,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    store.jobs.push(activeJob);
+    device.currentJobId = activeJob.id;
+    const service = new JobsService(store, devices, aws);
+
+    const result = await service.cancel(activeJob.id, user);
+
+    expect(aws.cancelFirmwareJob).toHaveBeenCalledWith('aws-job-id', device.awsThingName);
+    expect(devices.sendCommand).toHaveBeenCalledWith(
+      device.id,
+      { type: 'jobs.cancel', value: { jobId: 'aws-job-id' } },
+      user
+    );
+    expect(result).toMatchObject({
+      status: JobStatus.CancelRequested,
+      progressPercent: 40,
+      otaPhase: 'CANCEL_REQUESTED'
+    });
+    expect(device.currentJobId).toBe(activeJob.id);
+  });
+
+  it('does not overwrite firmware reported by the device when refreshing a historical AWS job', async () => {
+    device.firmwareVersion = '12';
+    device.currentJobId = 'newer-active-job';
+    const historicalJob = {
+      id: 'historical-job',
+      awsJobId: 'historical-aws-job',
+      deviceId: device.id,
+      type: 'FIRMWARE_UPDATE' as const,
+      status: JobStatus.InProgress,
+      progressPercent: 80,
+      otaPhase: 'INSTALLING',
+      integrityStatus: FirmwareIntegrityStatus.Valid,
+      firmwareVersion: '5',
+      retryCount: 0,
+      createdByUserId: user.sub,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+    store.jobs.push(historicalJob);
+    vi.mocked(aws.describeFirmwareJob).mockResolvedValue({
+      status: 'SUCCEEDED',
+      statusDetails: { detailsMap: { phase: 'HEALTHY' } }
+    });
+    const service = new JobsService(store, devices, aws);
+
+    await service.refresh(historicalJob.id, user);
+
+    expect(device.firmwareVersion).toBe('12');
+    expect(device.currentJobId).toBe('newer-active-job');
+    expect(historicalJob).toMatchObject({ status: JobStatus.Succeeded, otaPhase: 'HEALTHY' });
   });
 });

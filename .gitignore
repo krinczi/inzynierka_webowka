@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+playwright-report/
+test-results/
 .logs/
 .vite/
 .turbo/
@@ -13,6 +15,7 @@ backups/
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 npm-debug.log*
 yarn-debug.log*

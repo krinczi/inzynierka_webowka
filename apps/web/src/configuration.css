@@ -665,6 +665,16 @@
   border-top: 1px solid var(--border);
 }
 
+.configuration-change-reason {
+  display: grid;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.configuration-change-reason small {
+  color: var(--text-muted);
+}
+
 .configuration-editor-footer > p {
   display: flex;
   gap: 7px;
@@ -790,7 +800,7 @@
 
 .configuration-history-list article {
   display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) auto;
+  grid-template-columns: 48px minmax(0, 1fr) auto auto;
   gap: 13px;
   align-items: center;
   padding: 13px;
@@ -840,6 +850,13 @@
 
 .configuration-history-list time strong {
   font-size: 0.8rem;
+}
+
+.configuration-history-restore {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 0.72rem;
+  white-space: nowrap;
 }
 
 .configuration-empty-state {
@@ -1045,5 +1062,10 @@
   .configuration-history-list time {
     grid-column: 2;
     text-align: left;
+  }
+
+  .configuration-history-restore {
+    grid-column: 2;
+    justify-self: start;
   }
 }

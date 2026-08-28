@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from './stores/auth';
+import { publicRegistrationEnabled } from './runtime-config';
 import './sage-pages.css';
 
 const LoginView = () => import('./views/LoginView.vue');
@@ -41,6 +42,9 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
+  if (to.name === 'register' && !publicRegistrationEnabled) {
+    return { name: 'login' };
+  }
   if (to.meta.public) {
     return true;
   }
@@ -56,10 +60,21 @@ router.beforeEach(async (to) => {
       return { name: 'dashboard' };
     }
     return true;
-  } catch {
+  } catch (caught) {
     if (to.meta.unknownRoute) {
       return { name: 'login' };
     }
-    return { name: 'login', query: { redirect: to.fullPath } };
+    const message = caught instanceof Error ? caught.message : '';
+    return {
+      name: 'login',
+      query: {
+        redirect: to.fullPath,
+        ...(sessionExpired(message) ? { reason: 'session-expired' } : {})
+      }
+    };
   }
 });
+
+function sessionExpired(message: string) {
+  return /wygas|unieważn/i.test(message);
+}
