@@ -4,10 +4,12 @@
 
 **Tytuł angielski:** Design and Implementation of a Set of Functions and Procedures for Remote Management and Service of an IoT Device (STM32H753) with Secure Communication to the AWS Cloud
 
-**Autor:** Justyna Starszak  
-**Stan rozwiązania:** implementacja referencyjna i środowisko laboratoryjne  
-**Stan dokumentu:** 30 lipca 2026 r.  
-**Wersja dokumentu:** 1.0
+**Autor:** Justyna Starszak<br>
+**Stan rozwiązania:** implementacja referencyjna i środowisko laboratoryjne<br>
+**Stan dokumentu:** 28 sierpnia 2026 r.<br>
+**Wersja dokumentu:** 1.1<br>
+**Punkt odniesienia aplikacji:** commit `26f738f`<br>
+**Punkt odniesienia firmware:** commit `dfe97a8`
 
 > Dokument odtwarza stan „as built”, czyli rzeczywiście zaimplementowany i zweryfikowany w kodzie oraz testach. Elementy wymagające dalszego utwardzenia produkcyjnego są oznaczone wprost; nie są przedstawiane jako funkcje ukończone.
 
@@ -23,7 +25,7 @@ Bieżąca konfiguracja jest synchronizowana przez nazwany AWS IoT Device Shadow 
 
 Operacje serwisowe wykorzystują AWS IoT Jobs. Urządzenie pobiera artefakt przez HTTPS, weryfikuje rozmiar i SHA-256, a dla firmware także podpis ECDSA P-256 i metadane obrazu. Dedykowany bootloader obsługuje instalację obrazu z wykorzystaniem dwóch slotów, dziennika operacji, mechanizmu trial boot, potwierdzenia zdrowego startu, anti-rollback i automatycznego rollbacku. Aplikacja nie posiada prywatnego klucza podpisującego; przyjmuje wyłącznie wcześniej podpisane pakiety.
 
-Wyniki testów potwierdzają działanie pełnej ścieżki: provisioning, TLS, MQTT, Device Shadow, utrzymanie konfiguracji po restarcie, telemetrię i zdarzenia, przerwanie i przywrócenie sieci, pobieranie pliku do Flash oraz podpisaną aktualizację OTA zakończoną stanem `HEALTHY/image_confirmed`. Jednocześnie dokument wskazuje pozostałe ryzyka produkcyjne, między innymi konieczność migracji starszych wersji mbedTLS i FreeRTOS, wdrożenia produkcyjnej ochrony odczytu/debugowania, bezpiecznego procesu rotacji kluczy oraz testów odporności na zaniki zasilania.
+Wyniki testów potwierdzają działanie pełnej ścieżki: provisioning, TLS, MQTT, Device Shadow, utrzymanie konfiguracji po restarcie, telemetrię i zdarzenia, przerwanie i przywrócenie sieci, pobieranie pliku do Flash oraz podpisaną aktualizację OTA zakończoną stanem `HEALTHY/image_confirmed`. Warstwa aplikacyjna jest objęta testami jednostkowymi, integracyjnymi, E2E, dostępności i izolowanym testem systemowym. Firmware został przeniesiony na Mbed TLS 3.6.7 i FreeRTOS 11.3.0. Pozostałe ryzyka dotyczą przede wszystkim ochrony fizycznej i procesu produkcyjnego: option bytes, bezpiecznego przechowywania i rotacji kluczy, testów power-cut oraz operacyjnego monitorowania większej floty.
 
 **Słowa kluczowe:** STM32H753, IoT, AWS IoT Core, MQTT, TLS, Fleet Provisioning, Device Shadow, AWS IoT Jobs, OTA, bootloader, ECDSA, anti-rollback, FreeRTOS, LwIP.
 
@@ -35,7 +37,7 @@ The device communicates over Ethernet using TLS with mutual X.509 authentication
 
 Configuration state is synchronized through the named `config` Device Shadow. MQTT topics remain responsible for telemetry, alerts, diagnostics and short-lived commands. Service operations are orchestrated with AWS IoT Jobs. Downloaded artifacts are transferred over verified HTTPS and checked for size and SHA-256 integrity. Firmware packages additionally contain signed metadata; the bootloader validates ECDSA P-256 signatures, installs the image through a resumable dual-slot process, enforces a monotonic version floor and rolls back after repeated unconfirmed boots.
 
-Integration tests confirmed the complete provisioning, communication, configuration and OTA paths, including recovery after link loss and a successful version 5 update reaching `HEALTHY/image_confirmed`. The document also distinguishes the implemented engineering solution from further production hardening work, such as upgrading cryptographic and RTOS dependencies, production readout protection, secure key storage, credential rotation and systematic power-failure testing.
+Integration tests confirmed the complete provisioning, communication, configuration and OTA paths, including recovery after link loss and a successful version 5 update reaching `HEALTHY/image_confirmed`. The application is covered by unit, integration, browser E2E, accessibility and isolated system tests. The firmware now uses Mbed TLS 3.6.7 and FreeRTOS 11.3.0. Remaining production work concerns physical readout protection, secure key custody and rotation, systematic power-failure testing, fleet-scale monitoring and operational governance rather than missing core management functions.
 
 **Keywords:** STM32H753, IoT, AWS IoT Core, MQTT, TLS, Fleet Provisioning, Device Shadow, AWS IoT Jobs, OTA, bootloader, ECDSA, anti-rollback.
 
@@ -1256,6 +1258,9 @@ Dual-slot zapewnia atomowość, lecz nie jest pełnym wear levelingiem. Ogranicz
 - Socket.IO;
 - AWS SDK dla operacji control plane;
 - Argon2, JWT i cookies dla sesji.
+- Playwright i axe-core dla testów E2E oraz WCAG;
+- Docker Compose i Nginx jako profil wdrożenia produkcyjnego;
+- wersjonowane migracje Prisma, backup i polityka retencji.
 
 ## 14.2. Moduły domenowe API
 
@@ -1275,6 +1280,8 @@ Dual-slot zapewnia atomowość, lecz nie jest pełnym wear levelingiem. Ogranicz
 | AWS           | stan integracji                                              |
 | IoT ingest    | wewnętrzny odbiór komunikatów od workera                     |
 | Messaging     | publikowanie MQTT i korelacja                                |
+| Operations    | health/readiness, metryki, retencja i obsługa DLQ            |
+| Exports       | kontrolowany eksport telemetrii, zdarzeń i diagnostyki       |
 
 ## 14.3. Najważniejsze endpointy logiczne
 
@@ -1292,17 +1299,28 @@ Dokładny prefiks wdrożenia jest konfigurowalny; typowe ścieżki:
 | GET       | `/devices/:id/telemetry`           | historia urządzenia               |
 | GET       | `/devices/:id/events`              | zdarzenia urządzenia              |
 | POST      | `/devices/:id/commands`            | krótka komenda MQTT               |
+| POST      | `/devices/:id/decommission`        | kontrolowane wycofanie urządzenia |
+| POST      | `/devices/:id/recommission`        | ponowne dopuszczenie urządzenia   |
 | GET/PUT   | `/configuration/:deviceId`         | konfiguracja i desired Shadow     |
 | GET       | `/configuration/:deviceId/history` | audyt zmian                       |
 | GET/POST  | `/jobs`                            | lista i utworzenie operacji       |
 | GET       | `/jobs/:id`                        | szczegóły                         |
 | POST      | `/jobs/:id/retry`                  | jawne ponowienie                  |
 | POST      | `/jobs/:id/refresh`                | odświeżenie z AWS                 |
+| POST      | `/jobs/:id/cancel`                 | anulowanie operacji               |
+| POST      | `/jobs/rollback`                   | kontrolowany rollback firmware    |
 | GET/POST  | `/firmware`                        | lista/rejestracja pakietów        |
 | POST      | `/firmware/upload`                 | walidacja i zapis podpisanego OTA |
+| PATCH     | `/firmware/:id/deprecate`          | wycofanie wydania                 |
+| PATCH     | `/firmware/:id/restore`            | ponowne dopuszczenie wydania      |
 | GET       | `/dashboard`                       | agregaty                          |
 | GET       | `/aws/status`                      | kontrolowany status integracji    |
 | POST      | `/iot-ingest/messages`             | wewnętrzny ingest workera         |
+| GET       | `/operations/health`               | liveness API                      |
+| GET       | `/operations/ready`                | readiness API i bazy              |
+| GET       | `/operations/metrics`              | metryki administracyjne           |
+| GET/POST  | `/operations/ingest/dead-letters`  | inspekcja i ponowienie DLQ        |
+| GET       | `/exports/:resource`               | walidowany eksport CSV            |
 
 ## 14.4. Worker MQTT
 
@@ -1315,15 +1333,18 @@ Worker:
 5. wyodrębnia device ID;
 6. mapuje typ komunikatu;
 7. dla Shadow `update/documents` wyodrębnia reported;
-8. wysyła znormalizowany komunikat do API z wewnętrznym sekretem ingest;
-9. loguje metadane, lecz nie sekrety;
-10. odtwarza połączenie po rozłączeniu.
+8. umieszcza znormalizowany komunikat w trwałej kolejce dostarczenia;
+9. wysyła rekord do API z wewnętrznym sekretem ingest;
+10. ponawia błędy sieciowe, HTTP 408/425/429 i 5xx z backoff;
+11. przenosi trwałe błędy i rekordy po limicie prób do dead-letter;
+12. loguje metadane, lecz nie sekrety;
+13. odtwarza połączenie po rozłączeniu i opróżnia kolejkę po powrocie API.
 
-Worker i API mogą mieć osobne MQTT client ID. AWS IoT rozłącza poprzednią sesję przy powtórzeniu tego samego client ID, dlatego unikalność jest warunkiem stabilności.
+Worker i API mogą mieć osobne MQTT client ID. AWS IoT rozłącza poprzednią sesję przy powtórzeniu tego samego client ID, dlatego unikalność jest warunkiem stabilności. Plik kolejki jest zapisywany przez plik tymczasowy, `fsync` i atomową zmianę nazwy. W Docker Compose znajduje się na osobnym wolumenie, dzięki czemu przetrwa restart workera. Prywatny interfejs administracyjny workera pozwala API przeglądać i ponawiać DLQ bez bezpośredniego dostępu do pliku.
 
 ## 14.5. Realtime
 
-Po zapisie telemetrii, zdarzenia albo wyniku komendy API emituje zdarzenie Socket.IO. Frontend aktualizuje aktywny widok bez odświeżania całej strony. REST pozostaje źródłem początkowego stanu i historii; realtime dostarcza przyrosty.
+Po zapisie telemetrii, zdarzenia albo wyniku komendy API emituje zdarzenie Socket.IO. Frontend aktualizuje aktywny widok bez odświeżania całej strony. REST pozostaje źródłem początkowego stanu i historii; realtime dostarcza przyrosty. Osobny sweep obecności działa niezależnie od otwierania widoku i wyznacza timeout adaptacyjnie na podstawie częstotliwości telemetrii oraz MQTT keep-alive. Po przekroczeniu progu ustawia urządzenie `OFFLINE`, a świeży status, heartbeat, telemetria lub diagnostyka przywracają `ONLINE`.
 
 ## 14.6. Role i autoryzacja
 
@@ -1344,6 +1365,11 @@ Autoryzacja jest sprawdzana w backendzie. Ukrycie przycisku w Vue nie jest kontr
 - Helmet ustawia nagłówki bezpieczeństwa;
 - globalna walidacja DTO usuwa lub odrzuca nieznane pola;
 - logi nie zawierają haseł, JWT ani kluczy.
+- każde logowanie tworzy odrębną sesję; refresh token jest zapisywany wyłącznie jako hash i rotowany;
+- wylogowanie unieważnia tylko bieżącą sesję przeglądarki;
+- endpointy rejestracji, logowania i refresh mają oddzielne limity prób;
+- publiczna rejestracja jest domyślnie wyłączona w profilu produkcyjnym;
+- produkcyjny start odrzuca słabe lub domyślne sekrety, HTTP origin i `COOKIE_SECURE=false`.
 
 Wartości typu `change-me-*` są dopuszczalne wyłącznie lokalnie. Start produkcyjny powinien odmawiać pracy przy domyślnych sekretach.
 
@@ -1361,6 +1387,9 @@ Aplikacja przyjmuje podpisany pakiet i:
 - tworzy AWS IoT Job z krótkotrwałym URL;
 - zapisuje lokalny Job i historię;
 - odświeża wynik po powrocie urządzenia.
+- blokuje przypadkowy downgrade przed utworzeniem Job;
+- pozwala oznaczyć wydanie jako wycofane i przywrócić je bez usuwania historii;
+- obsługuje anulowanie, retry i jawny Job rollback zgodny z polityką anti-rollback urządzenia.
 
 Unikalne ograniczenia `Firmware.imageVersion` i `Job.awsJobId` chronią przed duplikacją, a zapisy są odporne na częściowy błąd operacji AWS/DB.
 
@@ -1378,6 +1407,22 @@ Unikalne ograniczenia `Firmware.imageVersion` i `Job.awsJobId` chronią przed du
 | Provisioning   | stan rejestracji i narzędzia operatorskie                 |
 | Jobs           | stan lokalny/AWS, faza, retry i szczegóły                 |
 | Firmware       | wersje, integralność, trust anchor i upload               |
+
+Frontend posiada wspólny system jasnego i ciemnego motywu, responsywną nawigację oraz układ przetestowany dla mobilnego viewportu 390×844. Komponenty formularzy używają własnych, dostępnych klawiaturą selektorów zamiast niespójnych kontrolek systemowych. Widok telemetrii ładuje bibliotekę wykresów asynchronicznie, a każdy wykres ma równoległą reprezentację tabelaryczną.
+
+## 14.10. Odporność operacyjna aplikacji
+
+- timeout komend jest rozliczany przez cykliczny proces, a nie dopiero podczas otwierania szczegółów;
+- telemetria i diagnostyka mają konfigurowaną retencję oraz ręczne uruchomienie procesu administracyjnego;
+- zdarzenia, historia konfiguracji, Jobs i komendy pozostają śladem audytowym;
+- konfiguracja produkcyjna przechodzi walidację fail-fast przed startem API i workera;
+- endpointy `health`, `ready` i `metrics` rozdzielają liveness od zależności operacyjnych;
+- eksport CSV ma walidowany zakres i nie wymaga ujawniania poświadczeń AWS;
+- stan połączenia AWS w UI rozróżnia awarię, retry i odzyskanie zamiast pozostawiać nieaktualny status.
+
+## 14.11. Wdrożenie aplikacji
+
+Profil produkcyjny składa się z PostgreSQL, migracji wykonywanych jako osobny krok, API, workera, frontendu statycznego oraz Nginx kończącego HTTPS. Certyfikaty i klucze są montowane tylko do odczytu i nie trafiają do obrazów. `prisma db push` pozostaje narzędziem laboratoryjnym; produkcja używa `prisma migrate deploy`, backupu przed migracją i testowanej procedury odtworzenia. Skrypty operacyjne obejmują backup z kontrolą SHA-256, restore wymagający jawnego potwierdzenia oraz bezpieczną rotację lokalnych sekretów.
 
 # 15. Infrastruktura AWS
 
@@ -1493,16 +1538,16 @@ Bieżący projekt korzysta jednak z nie-MPU portu FreeRTOS, więc taski pozostaj
 
 ## 16.6. Zależności i CVE
 
-Bieżący firmware używa mbedTLS 2.16.2 i FreeRTOS 10.3.1. Są to starsze wersje. Produkcyjny release wymaga:
+Firmware używa obecnie Mbed TLS 3.6.7 i FreeRTOS 11.3.0. Migracja została wykonana razem z dostosowaniem konfiguracji, warstwy kompatybilności i testami regresji komunikacji. Repozytorium zawiera skrypty audytu wersji middleware oraz dokumentację migracji. Nie kończy to jednak procesu utrzymania bezpieczeństwa. Produkcyjny release nadal wymaga:
 
-1. migracji do utrzymywanej gałęzi mbedTLS 3.6 LTS lub aktualnej wspieranej wersji;
-2. migracji do obsługiwanej linii FreeRTOS LTS;
-3. SBOM;
-4. śledzenia CVE i security advisories;
-5. testów regresji TLS, pamięci i timingów po migracji;
-6. zapisanej polityki czasu reakcji na podatność.
+1. generowania SBOM dla firmware, bootloadera i aplikacji;
+2. cyklicznego śledzenia CVE oraz security advisories dostawców;
+3. testów regresji TLS, pamięci, cache i timingów po każdej aktualizacji;
+4. zapisanej polityki czasu reakcji na podatność;
+5. kontroli pochodzenia archiwów middleware i przeglądu zmian konfiguracji kryptografii;
+6. jednoznacznego przypisania wersji bibliotek do każdego release firmware.
 
-Aktualizacja biblioteki kryptograficznej jest funkcją bezpieczeństwa, nie jedynie porządkiem technicznym.
+Aktualizacja biblioteki kryptograficznej jest funkcją bezpieczeństwa, nie jedynie porządkiem technicznym. Sam numer wersji nie zastępuje procesu reagowania na nowe podatności.
 
 ## 16.7. Bezpieczny start i ograniczenia
 
@@ -1668,43 +1713,54 @@ Budget powiadamia, ale nie zatrzymuje automatycznie usług.
 
 ## 18.2. Macierz testów funkcjonalnych
 
-| ID   | Test                        | Procedura skrócona                      | Oczekiwany wynik                       |                                         Stan |
-| ---- | --------------------------- | --------------------------------------- | -------------------------------------- | -------------------------------------------: |
-| T-01 | Start lokalny bez Ethernetu | uruchom bez linku                       | usługi lokalne działają, TLS odroczony |                                Zweryfikowane |
-| T-02 | DHCP i TLS                  | podłącz link                            | adres DHCP, DNS, TLS verify OK         |                                Zweryfikowane |
-| T-03 | MQTT                        | poczekaj na CONNECT/SUBACK              | status/telemetry i subskrypcje         |                                Zweryfikowane |
-| T-04 | Reconnect Ethernet          | odłącz i podłącz kabel                  | sesja wraca bez resetu ręcznego        |                                Zweryfikowane |
-| T-05 | Automatyczny provisioning   | czysty credential store + UID allowlist | certyfikat unikalny i stan PROVISIONED |                                Zweryfikowane |
-| T-06 | Odrzucony UID               | UID nieobecny/disabled                  | hook odrzuca RegisterThing             |       Do powtórzenia w izolowanym środowisku |
-| T-07 | Shadow desired              | zmień konfigurację w UI                 | STM stosuje i publikuje reported       |                                Zweryfikowane |
-| T-08 | Konfiguracja po restarcie   | restart po applied                      | wersja i wartości zachowane            |                                Zweryfikowane |
-| T-09 | Konfiguracja offline        | ustaw desired przy offline              | zastosowana po reconnect               |                                Zweryfikowane |
-| T-10 | Telemetria                  | obserwuj UI/ingest                      | świeży pomiar ADC z validity           |                                Zweryfikowane |
-| T-11 | Alarm i PUBACK              | wygeneruj zdarzenie                     | backend odbiera; journal potwierdzony  |                  Zweryfikowane funkcjonalnie |
-| T-12 | Tryb interakcji             | start na ograniczony czas               | krótszy interwał, auto-expiry          |                                Zweryfikowane |
-| T-13 | Job validate-only           | utwórz dokument bez download            | SUCCEEDED/validated                    |                                Zweryfikowane |
-| T-14 | Pobranie 21 B               | Job z S3 URL i SHA                      | STAGED, hash verified                  |                                Zweryfikowane |
-| T-15 | Długi URL                   | presigned URL >1024                     | downloader akceptuje do 2048           |                                Zweryfikowane |
-| T-16 | Błędny SHA                  | zmień oczekiwany hash                   | FAILED/hash mismatch                   |                       Wymagane jako regresja |
-| T-17 | Restart po stagingu         | restart/power cycle                     | READY i rozmiar pozostają              |                                Zweryfikowane |
-| T-18 | OTA podpisane               | Job z poprawnym OTA3                    | trial, healthy, SUCCEEDED              |                                Zweryfikowane |
-| T-19 | Błędny podpis               | uszkodź podpis                          | brak instalacji, FAILED                |        Wymagane jako regresja bezpieczeństwa |
-| T-20 | Anti-rollback               | wyślij niższą wersję                    | odrzucenie przed instalacją            |   Zaimplementowane; wymaga kampanii testowej |
-| T-21 | Rollback                    | obraz bez health confirm                | po 3 startach powrót                   | Zaimplementowane; narzędzie testowe istnieje |
-| T-22 | API permissions             | viewer próbuje OTA                      | 403                                    |                                    Testy API |
-| T-23 | Idempotencja Jobs           | powtórz callback/refresh                | brak duplikatu awsJobId                |                                    Testy API |
+| ID   | Test                        | Procedura skrócona                      | Oczekiwany wynik                        |                                         Stan |
+| ---- | --------------------------- | --------------------------------------- | --------------------------------------- | -------------------------------------------: |
+| T-01 | Start lokalny bez Ethernetu | uruchom bez linku                       | usługi lokalne działają, TLS odroczony  |                                Zweryfikowane |
+| T-02 | DHCP i TLS                  | podłącz link                            | adres DHCP, DNS, TLS verify OK          |                                Zweryfikowane |
+| T-03 | MQTT                        | poczekaj na CONNECT/SUBACK              | status/telemetry i subskrypcje          |                                Zweryfikowane |
+| T-04 | Reconnect Ethernet          | odłącz i podłącz kabel                  | sesja wraca bez resetu ręcznego         |                                Zweryfikowane |
+| T-05 | Automatyczny provisioning   | czysty credential store + UID allowlist | certyfikat unikalny i stan PROVISIONED  |                                Zweryfikowane |
+| T-06 | Odrzucony UID               | UID nieobecny/disabled                  | hook odrzuca RegisterThing              |       Do powtórzenia w izolowanym środowisku |
+| T-07 | Shadow desired              | zmień konfigurację w UI                 | STM stosuje i publikuje reported        |                                Zweryfikowane |
+| T-08 | Konfiguracja po restarcie   | restart po applied                      | wersja i wartości zachowane             |                                Zweryfikowane |
+| T-09 | Konfiguracja offline        | ustaw desired przy offline              | zastosowana po reconnect                |                                Zweryfikowane |
+| T-10 | Telemetria                  | obserwuj UI/ingest                      | świeży pomiar ADC z validity            |                                Zweryfikowane |
+| T-11 | Alarm i PUBACK              | wygeneruj zdarzenie                     | backend odbiera; journal potwierdzony   |                  Zweryfikowane funkcjonalnie |
+| T-12 | Tryb interakcji             | start na ograniczony czas               | krótszy interwał, auto-expiry           |                                Zweryfikowane |
+| T-13 | Job validate-only           | utwórz dokument bez download            | SUCCEEDED/validated                     |                                Zweryfikowane |
+| T-14 | Pobranie 21 B               | Job z S3 URL i SHA                      | STAGED, hash verified                   |                                Zweryfikowane |
+| T-15 | Długi URL                   | presigned URL >1024                     | downloader akceptuje do 2048            |                                Zweryfikowane |
+| T-16 | Błędny SHA                  | zmień oczekiwany hash                   | FAILED/hash mismatch                    |                       Wymagane jako regresja |
+| T-17 | Restart po stagingu         | restart/power cycle                     | READY i rozmiar pozostają               |                                Zweryfikowane |
+| T-18 | OTA podpisane               | Job z poprawnym OTA3                    | trial, healthy, SUCCEEDED               |                                Zweryfikowane |
+| T-19 | Błędny podpis               | uszkodź podpis                          | brak instalacji, FAILED                 |        Wymagane jako regresja bezpieczeństwa |
+| T-20 | Anti-rollback               | wyślij niższą wersję                    | odrzucenie przed instalacją             |   Zaimplementowane; wymaga kampanii testowej |
+| T-21 | Rollback                    | obraz bez health confirm                | po 3 startach powrót                    | Zaimplementowane; narzędzie testowe istnieje |
+| T-22 | API permissions             | viewer próbuje OTA                      | 403                                     |                                    Testy API |
+| T-23 | Idempotencja Jobs           | powtórz callback/refresh                | brak duplikatu awsJobId                 |                                    Testy API |
+| T-24 | Trwały ingest workera       | API niedostępne, potem powrót           | kolejka zostaje opróżniona bez utraty   |                            Testy jednostkowe |
+| T-25 | Dead-letter                 | trwałe 4xx lub limit retry              | rekord widoczny i możliwy do ponowienia |                              Testy API i E2E |
+| T-26 | Timeout obecności           | brak heartbeat/telemetrii               | niezależne przejście do OFFLINE         |                                    Testy API |
+| T-27 | Sesje równoległe            | dwie przeglądarki, expiry jednej        | druga sesja pozostaje aktywna           |                                     Test E2E |
+| T-28 | Responsywność i WCAG        | 390×844, jasny/ciemny, axe-core         | brak overflow i naruszeń WCAG AA        |                                    Testy E2E |
+| T-29 | Pełny test systemowy        | emulator → MQTT → worker → API → DB     | dane dostępne po autoryzowanym REST     |                                Zweryfikowane |
 
 ## 18.3. Wyniki testów aplikacji
 
-Bieżący zestaw po poprawkach:
+Bieżący zestaw po aktualizacji z 28 sierpnia 2026 r.:
 
-- 13 plików testowych;
-- 51/51 testów zaliczonych;
-- typecheck zakończony poprawnie;
-- ESLint zakończony poprawnie;
-- Prettier zakończony poprawnie.
+- 24 pliki testów jednostkowych/integracyjnych;
+- 139/139 testów Vitest zaliczonych;
+- 10/10 scenariuszy Playwright E2E zaliczonych;
+- audyt axe-core obejmujący WCAG 2 A/AA, 2.1 A/AA i 2.2 A/AA zakończony bez naruszeń dla głównych widoków;
+- test mobilny 390×844 dla wszystkich głównych tras, jasnego i ciemnego motywu oraz kontroli poziomego overflow;
+- typecheck API, worker i Vue zakończony poprawnie;
+- ESLint i Prettier zakończone poprawnie;
+- pełny build API, workera i frontendu zakończony poprawnie;
+- izolowany test systemowy Docker zakończony wynikiem `SYSTEM TEST PASSED`;
+- GitHub Actions dla commita zawierającego E2E zakończony statusem `success`.
 
-Testy obejmują między innymi usługi urządzeń, ingest MQTT, konfigurację, diagnostykę, Jobs i firmware. Dodatkowo wykonano test lokalny UI i API z fizycznym STM, bez automatycznego logowania do konsoli AWS.
+Test systemowy tworzy własny PostgreSQL, lokalny broker MQTT, migracje, API, worker i emulator urządzenia. Publikuje status i telemetrię przez wersjonowany kontrakt topiców, a następnie wykonuje autoryzowany odczyt z API i potwierdza zapis w PostgreSQL. Testy przeglądarkowe obejmują między innymi brak danych demonstracyjnych na ekranie logowania, nawigację klawiaturą, lazy loading wykresu, sesje równoległe, awarię AWS z retry, mobilną responsywność i obsługę DLQ. Dodatkowo wykonano test lokalny UI i API z fizycznym STM, bez automatycznego logowania do konsoli AWS.
 
 ## 18.4. Build firmware
 
@@ -1859,15 +1915,15 @@ Nie wolno łączyć wartości `API_INTERNAL_URL` z komendą PowerShell ani łama
 
 ## 19.4. Baza danych
 
-Typowa sekwencja:
+Nowe środowisko oraz CI używają wersjonowanych migracji:
 
 ```powershell
 npm install
 npm run prisma:generate
-npm run prisma:push -- --accept-data-loss
+npm run prisma:migrate:deploy
 ```
 
-Flaga `--accept-data-loss` powinna być używana świadomie tylko w środowisku laboratoryjnym po sprawdzeniu ostrzeżeń, np. o nowych unique constraints. W produkcji właściwe są wersjonowane migracje, backup i plan rollback.
+`prisma db push --accept-data-loss` może być użyte wyłącznie świadomie w jednorazowym środowisku laboratoryjnym. Istniejąca baza utworzona wcześniej przez `db push` wymaga porównania ze schematem, backupu i jednorazowego oznaczenia zgodnej migracji bazowej przez `prisma migrate resolve`. Produkcyjne wdrożenie wykonuje backup bezpośrednio przed migracją i nie uruchamia API, jeżeli krok migracji zakończył się błędem.
 
 Jeśli Prisma nie może podmienić `query_engine-windows.dll.node`, zwykle proces Node korzysta z biblioteki. Należy zamknąć własne serwery developerskie w kontrolowany sposób, a następnie ponowić generate. Narzędzia automatyzujące projekt nie powinny zabijać procesów użytkownika bez wyraźnego polecenia.
 
@@ -1887,6 +1943,14 @@ Oczekiwane:
 - worker nie wpada w pętlę `connection closed/reconnecting`;
 - baza jest dostępna;
 - przeglądarka pokazuje stronę logowania lub dashboard.
+
+Pełny lokalny test bez AWS uruchamia:
+
+```powershell
+npm run test:system
+```
+
+Profil produkcyjny wykorzystuje `docker-compose.production.yml`, Nginx z HTTPS, `COOKIE_SECURE=true`, HTTPS origin oraz osobny krok `prisma migrate deploy`. Przed startem należy uzupełnić wyłącznie wartości środowiskowe i montowane sekrety; repozytorium zawiera `.env.production.example` bez realnych poświadczeń.
 
 Pętla reconnect workera zwykle oznacza:
 
@@ -2042,6 +2106,12 @@ Rozwiązanie spełnia praktyczny zakres pracy:
 - pełny podpisany OTA;
 - aplikacja webowa, API, worker i PostgreSQL;
 - testy integracyjne i udokumentowany wynik.
+- utrzymywane wersje Mbed TLS 3.6.7 i FreeRTOS 11.3.0;
+- trwały bufor worker → API i administracyjny dead-letter;
+- wersjonowane migracje, backup/restore i retencja;
+- wielosesyjne uwierzytelnianie z rotacją refresh tokenu;
+- responsywny frontend, WCAG AA i automatyczne E2E;
+- CI oraz izolowany test systemowy całego lokalnego łańcucha.
 
 Jako praca inżynierska projekt jest rozbudowany ponad typowy minimalny zakres, ponieważ obejmuje zarówno embedded, chmurę, backend, frontend, bezpieczeństwo, odporność i aktualizacje.
 
@@ -2053,7 +2123,6 @@ Brakujące elementy produkcyjne:
 
 | Priorytet | Element                                 | Powód                                                                       |
 | --------- | --------------------------------------- | --------------------------------------------------------------------------- |
-| P0        | migracja mbedTLS i FreeRTOS             | utrzymanie poprawek bezpieczeństwa                                          |
 | P0        | fabryczna ochrona RDP/WRP/PCROP/debug   | ochrona bootloadera i kluczy przed odczytem/modyfikacją                     |
 | P0        | proces kluczy w HSM/CI                  | prywatny klucz podpisujący nie może zależeć od jednego pliku operatorskiego |
 | P0        | rotacja/revocation certyfikatów i claim | reakcja na incydent                                                         |
@@ -2063,6 +2132,10 @@ Brakujące elementy produkcyjne:
 | P1        | SBOM i CVE process                      | utrzymanie bezpieczeństwa po wdrożeniu                                      |
 | P1        | rollout groups/canary/abort config      | bezpieczna skala aktualizacji                                               |
 | P1        | monitoring i SLO                        | wykrywanie regresji floty                                                   |
+| P1        | współdzielony rate limit                | limit logowania w RAM nie obejmuje wielu instancji API                      |
+| P1        | koordynacja zadań okresowych            | przy wielu replikach potrzebny leader lock lub osobny scheduler             |
+| P1        | odzyskiwanie konta i MFA                | pełny cykl życia konta operatorskiego                                       |
+| P1        | test większej floty                     | dowód zachowania przy setkach równoczesnych urządzeń                        |
 | P2        | FRAM/wear leveling                      | wysoka częstość zdarzeń i zapisów                                           |
 | P2        | produkcyjne sensory z kalibracją        | wiarygodność wszystkich deklarowanych metryk                                |
 
@@ -2099,20 +2172,22 @@ Bez dodatkowego dowodu nie należy pisać:
 - „QoS 1 gwarantuje dokładnie jedno dostarczenie”;
 - „MPU całkowicie izoluje taski”;
 - „RDP jest włączone”, jeżeli nie zweryfikowano option bytes;
-- „pełna zgodność produkcyjna”, jeśli biblioteki są poza wspieraną linią;
+- „pełna zgodność produkcyjna” wyłącznie na podstawie aktualnego numeru wersji bibliotek, bez SBOM i procesu CVE;
 - „brak kosztów AWS”, ponieważ zależą od użycia, retencji i regionu.
 
 # 22. Dalsze prace
 
 ## 22.1. Krótkoterminowe
 
-1. Migracja mbedTLS 2.16.2 do 3.6 LTS lub aktualnej wspieranej wersji.
-2. Migracja FreeRTOS do wspieranej wersji LTS.
-3. Automatyczne testy błędnego podpisu, hash i downgrade.
-4. Kampania restart/power-cut dla dual-slot i OTA swap.
-5. Produkcyjny profil logowania.
-6. Pipeline CI budujący bootloader, aplikację, pakiet OTA i raport SBOM.
-7. Canary deployment i alarmy Jobs.
+1. Automatyczne testy błędnego podpisu, hash i downgrade na fizycznym STM.
+2. Kampania restart/power-cut dla dual-slot i OTA swap.
+3. Produkcyjny profil logowania i centralna retencja logów.
+4. Pipeline CI budujący także bootloader, pakiet OTA i raport SBOM.
+5. Canary deployment, rollout groups i alarmy Jobs.
+6. Współdzielony rate limit, np. Redis, dla wielu instancji API.
+7. Leader lock lub osobny scheduler dla retencji, timeoutów i utrzymania certyfikatów.
+8. Odzyskiwanie hasła, MFA i procedura administracyjnego unieważniania sesji.
+9. Test obciążeniowy API, bazy, MQTT ingest i realtime dla większej floty.
 
 ## 22.2. Średnioterminowe
 
@@ -2123,6 +2198,7 @@ Bez dodatkowego dowodu nie należy pisać:
 5. Device Defender audit i zachowania floty.
 6. Automatyczny cert rotation Job.
 7. Zewnętrzne sensory z kalibracją i health monitoringiem.
+8. Automatyczna kwarantanna i procedura odzyskania uszkodzonego pliku bufora workera.
 
 ## 22.3. Długoterminowe i badawcze
 
