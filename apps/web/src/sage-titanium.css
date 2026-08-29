@@ -299,8 +299,7 @@ body {
 }
 
 /* Product UI restraint ----------------------------------------------------
- * Keep the Sage Titanium palette, but use it as an operations interface
- * rather than a decorative glassmorphism layer.
+ * Restrained operational surfaces.
  */
 :root {
   --panel: #fbfbf8;
@@ -395,8 +394,7 @@ body {
 }
 
 /* Mobile shell hardening --------------------------------------------------
- * Keep the application canvas at the visual viewport width on mobile Safari.
- * Page-specific horizontal scrollers remain responsible for their own content.
+ * Contain the shell to the mobile Safari viewport.
  */
 @media (max-width: 720px) {
   .app-shell,

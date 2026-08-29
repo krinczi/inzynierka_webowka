@@ -1,4 +1,4 @@
-/* Shared Sage Titanium Glossy treatment for application views. */
+/* Shared application surfaces. */
 
 :is(
   .devices-page,
@@ -781,9 +781,7 @@
 }
 
 /* Dark theme hardening -----------------------------------------------------
- * Legacy view styles still contain literal light surfaces. Keep this layer
- * deliberately explicit and scoped to dark mode so lazy-loaded page CSS can
- * never reintroduce white cards, controls or hover states.
+ * Prevent legacy light surfaces from leaking into dark mode.
  */
 :root[data-theme='dark'] {
   --dark-raised: #2a2e29;
@@ -1246,8 +1244,7 @@
 }
 
 /* Refined native controls --------------------------------------------------
- * Keep the reliable semantics of native form elements, while replacing the
- * platform chrome that clashes with the Sage Titanium design system.
+ * Style native controls without replacing their semantics.
  */
 :is(
     .devices-page,
@@ -1400,8 +1397,7 @@
 }
 
 /* Compact action scale -----------------------------------------------------
- * Page-specific styles used to enlarge hero actions back to 46px. Keep one
- * authoritative scale for every standard action, including auth screens.
+ * Keep standard actions on one compact scale.
  */
 :is(.app-shell, .auth-screen) :is(.primary-button, .secondary-button, .danger-button) {
   min-height: 36px !important;
@@ -1487,8 +1483,7 @@
 }
 
 /* Operational UI restraint ------------------------------------------------
- * The application keeps its information architecture and status language,
- * while decorative landing-page patterns are deliberately reduced.
+ * Reduce decorative landing-page styling.
  */
 :is(
   .devices-overview,

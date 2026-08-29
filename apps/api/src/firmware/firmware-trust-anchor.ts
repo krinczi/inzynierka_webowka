@@ -1,11 +1,7 @@
 import { createHash, createPublicKey, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-/*
- * Public ECDSA P-256 key matching the STM32 bootloader trust anchor.
- * This is not a secret. OTA signing private keys must never be available to
- * this application.
- */
+/* Public ECDSA P-256 trust anchor; the OTA signing key stays outside the app. */
 const DEFAULT_PUBLIC_KEY_BASE64 =
   'BMsZC6PBvLLH1/UYfHVtdOrYKZv04GVkqtqiGa0C7sZLj2KrDd0PE/C0QudBQ+foLK3kF56NPIEsHMrJpINYFak=';
 

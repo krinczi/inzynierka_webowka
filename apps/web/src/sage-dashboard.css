@@ -391,7 +391,7 @@
   box-shadow: none;
 }
 
-/* Loaded after dashboard.css, so the final mobile rules must live here. */
+/* Final mobile overrides; loaded after dashboard.css. */
 @media (max-width: 720px) {
   .dashboard-page {
     width: 100%;

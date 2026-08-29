@@ -121,8 +121,7 @@ export class AuthService {
       return;
     }
 
-    // Compatibility path for access tokens issued before per-session refresh
-    // tokens were introduced. It does not revoke sessions in other browsers.
+    // Compatibility path for tokens issued before per-session refresh tokens.
     const user = this.store.users.find((entry) => entry.id === userId);
     if (user?.refreshTokenHash) {
       user.refreshTokenHash = undefined;

@@ -60,11 +60,7 @@ export class MockDataStore {
   async ready() {
     if (!this.readyPromise) {
       this.readyPromise = this.initialize().catch((error: unknown) => {
-        /*
-         * A transient database/schema failure must not poison the store for
-         * the lifetime of the API process.  Allow the next request to retry
-         * the complete initialization after the dependency recovers.
-         */
+        /* Retry initialization after a transient database failure. */
         this.readyPromise = undefined;
         this.syncedFromPrisma = false;
         throw error;
@@ -470,11 +466,7 @@ export class MockDataStore {
       })
     ]);
 
-    /*
-     * In Prisma mode the database is authoritative. Demo records are useful
-     * only for the explicit mock profile; mixing them with persisted rows
-     * produces UI devices that cannot be updated in PostgreSQL.
-     */
+    /* Prisma mode must not mix persisted devices with demo records. */
     this.users = [];
     this.devices = [];
     this.assignments = [];

@@ -669,8 +669,7 @@ export class IotIngestService {
         throw new BadRequestException('Payload telemetrii nie zawiera pól liczbowych.');
       }
 
-      /* A QoS 1 replay is still proof that the device is online. Use the
-       * broker-ingest time here, never the historical sample timestamp. */
+      /* QoS 1 replays update presence with broker-ingest time. */
       device.lastSeenAt = ingestedAt;
       device.connectionStatus = ConnectionStatus.Online;
       device.awsIotConnected = true;
@@ -706,8 +705,7 @@ export class IotIngestService {
     device.updatedAt = receivedAt;
     await this.persistDevice(device);
 
-    /* persistDevice may replace a locally seeded id with the canonical database
-     * id. Build the idempotency key only after that reconciliation. */
+    /* Build the idempotency key after canonical ID reconciliation. */
     const recordId = `${device.id}:${alert.eventId}`;
     const existing = this.store.events.find((entry) => entry.id === recordId);
 
@@ -755,8 +753,7 @@ export class IotIngestService {
     device.updatedAt = receivedAt;
     await this.persistDevice(device);
 
-    /* Use the canonical device id in the idempotency key. This also protects
-     * parallel MQTT deliveries during startup reconciliation. */
+    /* The canonical device ID deduplicates parallel MQTT deliveries. */
     const recordId = `${device.id}:${diagnostic.logId}`;
     const existing = this.store.diagnosticLogs.find((entry) => entry.id === recordId);
 
@@ -1025,12 +1022,7 @@ export class IotIngestService {
     await this.store.ready();
     const existing = this.store.devices.find((device) => device.deviceId === deviceId);
     if (existing) {
-      /*
-       * Older ingest builds synthesized "thing-${deviceId}", while Fleet
-       * Provisioning registers the Thing under the device/client identifier.
-       * Repair only that legacy synthetic value and preserve explicitly
-       * configured custom Thing names.
-       */
+      /* Repair legacy synthetic Thing names without replacing custom names. */
       if (existing.awsThingName === `thing-${deviceId}`) {
         existing.awsThingName = deviceId;
       }
@@ -1315,9 +1307,7 @@ export class IotIngestService {
       }
     });
 
-    /* The database may already contain a device discovered during an earlier
-     * application run. Keep all in-memory relations on the database id rather
-     * than creating a second row with the same public deviceId. */
+    /* Reuse the persisted ID when the device already exists. */
     if (persisted?.id && persisted.id !== device.id) {
       const previousId = device.id;
       this.rebindDeviceReferences(previousId, persisted.id);

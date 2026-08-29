@@ -217,7 +217,7 @@ async function refreshCloudStatus() {
     const status = await api<AwsConnectionStatus>('/aws/status');
     updateCloudStatus(status);
   } catch {
-    // API and cloud failures are presented by the shared connection banner.
+    // Reported by the connection banner.
   }
 }
 
@@ -228,7 +228,7 @@ async function retryConnections() {
     const status = await api<AwsConnectionStatus>('/aws/reconnect', { method: 'POST' });
     updateCloudStatus(status);
   } catch {
-    // The shared connection banner already reflects the failure and remains actionable.
+    // Reported by the connection banner.
   } finally {
     retryingConnection.value = false;
   }
