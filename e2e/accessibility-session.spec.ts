@@ -163,7 +163,8 @@ test('public login and every main application view pass the WCAG AA audit', asyn
     '/configuration',
     '/provisioning',
     '/jobs',
-    '/firmware'
+    '/firmware',
+    '/users'
   ];
   for (const path of routes) {
     await page.goto(path);
@@ -188,7 +189,8 @@ test('all main views remain operable and named on a narrow mobile viewport', asy
     '/configuration',
     '/provisioning',
     '/jobs',
-    '/firmware'
+    '/firmware',
+    '/users'
   ]) {
     await page.goto(path);
     await expect(page.locator('#main-content')).toBeVisible();

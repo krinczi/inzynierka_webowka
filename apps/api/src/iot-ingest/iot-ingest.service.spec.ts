@@ -8,6 +8,7 @@ import {
   ConnectionStatus,
   CredentialRetirementStatus,
   CredentialState,
+  DeviceAccessRole,
   DeviceLifecycleStatus,
   EventSeverity,
   EventStatus,
@@ -542,7 +543,7 @@ describe('IotIngestService', () => {
       id: 'database-device-id',
       serialNumber: 'DB-SERIAL-001'
     });
-    expect(store.assignments).toContainEqual(
+    expect(store.assignments).not.toContainEqual(
       expect.objectContaining({ deviceId: 'database-device-id' })
     );
     expect(prisma.telemetry.createMany).toHaveBeenCalledWith(
@@ -877,6 +878,7 @@ describe('IotIngestService', () => {
     await store.ready();
     const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
     const user = store.users[0];
+    store.assignments = store.assignments.filter((assignment) => assignment.deviceId !== device.id);
     device.provisioningStatus = ProvisioningStatus.InProgress;
     store.commands.push({
       id: 'command-provisioning-1',
@@ -902,6 +904,7 @@ describe('IotIngestService', () => {
       nextAttemptAt: null,
       activationCommandId: 'cmd-provisioning-result-1',
       activationStartedAt: '2026-07-15T10:00:00.000Z',
+      claimedByUserId: user.id,
       consumedAt: null,
       createdByUserId: user.id,
       createdAt: '2026-07-15T09:55:00.000Z'
@@ -923,6 +926,13 @@ describe('IotIngestService', () => {
       consumedAt: '2026-07-15T10:00:01.000Z',
       activationCommandId: 'cmd-provisioning-result-1'
     });
+    expect(store.assignments).toContainEqual(
+      expect.objectContaining({
+        deviceId: device.id,
+        userId: user.id,
+        role: DeviceAccessRole.Owner
+      })
+    );
   });
 
   it('releases a provisioning token for retry after STM rejects the command', async () => {
@@ -955,6 +965,7 @@ describe('IotIngestService', () => {
       nextAttemptAt: null,
       activationCommandId: 'cmd-provisioning-failed',
       activationStartedAt: '2026-07-15T10:00:00.000Z',
+      claimedByUserId: user.id,
       consumedAt: null,
       createdByUserId: user.id,
       createdAt: '2026-07-15T09:55:00.000Z'
@@ -976,6 +987,7 @@ describe('IotIngestService', () => {
       consumedAt: null,
       activationCommandId: null,
       activationStartedAt: null,
+      claimedByUserId: null,
       nextAttemptAt: expect.any(String)
     });
   });

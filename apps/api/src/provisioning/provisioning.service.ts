@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  Optional
+} from '@nestjs/common';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
@@ -58,6 +64,7 @@ export class ProvisioningService {
       activationCommandId: null,
       activationStartedAt: null,
       activationHardwareUid: null,
+      claimedByUserId: null,
       consumedAt: null,
       revokedAt: null,
       revokedByUserId: null,
@@ -116,10 +123,22 @@ export class ProvisioningService {
       );
     }
 
-    const device = await this.devicesService.getAuthorizedDevice(token.deviceId, user, [
-      DeviceAccessRole.Owner,
-      DeviceAccessRole.Technician
-    ]);
+    const device = this.store.devices.find((entry) => entry.id === token.deviceId);
+    if (!device) {
+      throw new NotFoundException('Urządzenie przypisane do tokena nie istnieje.');
+    }
+    const assignments = this.store.assignments.filter(
+      (assignment) => assignment.deviceId === device.id
+    );
+    const isOwnershipClaim = assignments.length === 0;
+    if (!isOwnershipClaim) {
+      await this.devicesService.getAuthorizedDevice(token.deviceId, user, [
+        DeviceAccessRole.Owner,
+        DeviceAccessRole.Technician
+      ]);
+    } else if (token.claimedByUserId && token.claimedByUserId !== user.sub) {
+      throw new ConflictException('Aktywacja tego urządzenia została rozpoczęta przez inne konto.');
+    }
     const hardwareUid = dto.hardwareUid.trim().toUpperCase();
 
     token.attempts += 1;
@@ -140,18 +159,29 @@ export class ProvisioningService {
       throw new BadRequestException('Token nie pasuje do tożsamości urządzenia.');
     }
 
+    if (isOwnershipClaim) {
+      token.claimedByUserId = await this.ensurePersistentUser(user);
+    }
     await this.persistToken(token);
-    const command = await this.devicesService.sendCommand(
-      device.id,
-      {
-        type: 'provisioning.apply',
-        value: {
-          activationId: token.id,
-          hardwareUid
-        }
-      },
-      user
-    );
+    const activationCommand = {
+      type: 'provisioning.apply',
+      value: {
+        activationId: token.id,
+        hardwareUid
+      }
+    };
+    let command;
+    try {
+      command = isOwnershipClaim
+        ? await this.devicesService.sendClaimCommand(device.id, activationCommand, user)
+        : await this.devicesService.sendCommand(device.id, activationCommand, user);
+    } catch (error) {
+      if (isOwnershipClaim) {
+        token.claimedByUserId = null;
+        await this.persistToken(token);
+      }
+      throw error;
+    }
 
     token.activationCommandId = command.commandId;
     token.activationStartedAt = new Date().toISOString();
@@ -167,6 +197,7 @@ export class ProvisioningService {
       provisioningStatus: ProvisioningStatus.InProgress,
       commandId: command.commandId,
       commandStatus: command.status,
+      ownershipPending: isOwnershipClaim,
       sentToAws: command.sentToAws,
       topic: command.topic
     };
@@ -191,6 +222,7 @@ export class ProvisioningService {
     const revokedAt = new Date().toISOString();
     token.revokedAt = revokedAt;
     token.revokedByUserId = user.sub;
+    token.claimedByUserId = null;
     await this.persistToken(token);
 
     if (token.activationCommandId) {
@@ -233,6 +265,7 @@ export class ProvisioningService {
       activationPending: Boolean(token.activationCommandId && !token.consumedAt),
       activationStartedAt: token.activationStartedAt,
       activationHardwareUid: token.activationHardwareUid,
+      ownershipPending: Boolean(token.claimedByUserId && !token.consumedAt),
       consumedAt: token.consumedAt,
       revokedAt: token.revokedAt,
       revokedByUserId: token.revokedByUserId,
@@ -342,6 +375,7 @@ export class ProvisioningService {
         activationCommandId: token.activationCommandId,
         activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
         activationHardwareUid: token.activationHardwareUid,
+        claimedByUserId: token.claimedByUserId ?? null,
         consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
         revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
         revokedByUserId: token.revokedByUserId,
@@ -360,6 +394,7 @@ export class ProvisioningService {
         activationCommandId: token.activationCommandId,
         activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
         activationHardwareUid: token.activationHardwareUid,
+        claimedByUserId: token.claimedByUserId ?? null,
         consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
         revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
         revokedByUserId: token.revokedByUserId,

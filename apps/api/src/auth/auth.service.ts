@@ -6,10 +6,10 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
-import { SessionUser, SystemRole, UserRecord } from '../common/types';
+import { SessionUser, SystemRole, UserInvitationRecord, UserRecord } from '../common/types';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { isPublicRegistrationEnabled } from './auth-policy';
@@ -42,13 +42,17 @@ export class AuthService {
   ) {}
 
   async register(dto: RegisterDto): Promise<SessionResult> {
-    if (!isPublicRegistrationEnabled()) {
-      throw new ForbiddenException(
-        'Publiczna rejestracja jest wyłączona. Skontaktuj się z administratorem.'
-      );
-    }
     await this.store.ready();
     const email = dto.email.toLowerCase();
+    const invitation = dto.invitationToken
+      ? await this.findValidInvitation(dto.invitationToken, email)
+      : null;
+    if (!isPublicRegistrationEnabled() && !invitation) {
+      throw new ForbiddenException('Rejestracja wymaga ważnego zaproszenia od administratora.');
+    }
+    if (dto.invitationToken && !invitation) {
+      throw new ForbiddenException('Zaproszenie jest nieprawidłowe, wygasło albo zostało użyte.');
+    }
     const existing = this.store.users.find((user) => user.email === email);
 
     if (existing) {
@@ -66,7 +70,60 @@ export class AuthService {
 
     this.store.users.push(user);
     await this.persistUser(user);
+    if (invitation) {
+      await this.consumeInvitation(invitation);
+    }
     return this.issueSession(user);
+  }
+
+  private async findValidInvitation(rawToken: string, email: string) {
+    const tokenHash = createHash('sha256').update(rawToken.trim(), 'utf8').digest('hex');
+    let invitation: UserInvitationRecord | null = null;
+
+    if (this.prisma?.shouldUsePrisma()) {
+      const persisted = await this.prisma.userInvitation.findUnique({ where: { tokenHash } });
+      if (persisted) {
+        invitation = {
+          id: persisted.id,
+          email: persisted.email,
+          name: persisted.name,
+          tokenHash: persisted.tokenHash,
+          expiresAt: persisted.expiresAt.toISOString(),
+          consumedAt: persisted.consumedAt?.toISOString() ?? null,
+          revokedAt: persisted.revokedAt?.toISOString() ?? null,
+          createdByUserId: persisted.createdByUserId,
+          createdAt: persisted.createdAt.toISOString()
+        };
+      }
+    } else {
+      invitation =
+        this.store.userInvitations.find((entry) => entry.tokenHash === tokenHash) ?? null;
+    }
+
+    if (
+      !invitation ||
+      invitation.email !== email ||
+      invitation.consumedAt ||
+      invitation.revokedAt ||
+      Date.parse(invitation.expiresAt) <= Date.now()
+    ) {
+      return null;
+    }
+    return invitation;
+  }
+
+  private async consumeInvitation(invitation: UserInvitationRecord) {
+    const consumedAt = new Date();
+    const memoryInvitation = this.store.userInvitations.find((entry) => entry.id === invitation.id);
+    if (memoryInvitation) {
+      memoryInvitation.consumedAt = consumedAt.toISOString();
+    }
+    if (this.prisma?.shouldUsePrisma()) {
+      await this.prisma.userInvitation.updateMany({
+        where: { id: invitation.id, consumedAt: null, revokedAt: null },
+        data: { consumedAt }
+      });
+    }
   }
 
   async login(dto: LoginDto): Promise<SessionResult> {

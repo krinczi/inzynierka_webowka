@@ -92,9 +92,9 @@
         <header class="provisioning-card-heading">
           <span><i class="pi pi-key" /></span>
           <div>
-            <p class="eyebrow">Tryb awaryjny</p>
-            <h2 id="token-title">Token aktywacyjny</h2>
-            <p>Jednorazowa ścieżka serwisowa, gdy automatyczny bootstrap nie jest dostępny.</p>
+            <p class="eyebrow">Przekazanie urządzenia</p>
+            <h2 id="token-title">Token przypisania</h2>
+            <p>Jednorazowy kod łączy urządzenie z kontem przyszłego właściciela.</p>
           </div>
           <span class="provisioning-service-chip">Serwisowy</span>
         </header>
@@ -143,8 +143,8 @@
             </div>
           </div>
           <p>
-            Po odświeżeniu aplikacja zachowa wyłącznie skróconą końcówkę. Przekaż token wyłącznie
-            uprawnionemu serwisantowi.
+            Po odświeżeniu aplikacja zachowa wyłącznie skróconą końcówkę. Przekaż kod wyłącznie
+            osobie, która ma zostać właścicielem urządzenia.
           </p>
         </div>
 
@@ -167,8 +167,11 @@
           <span><i class="pi pi-link" /></span>
           <div>
             <p class="eyebrow">Kontrolowane powiązanie</p>
-            <h2 id="activation-title">Aktywacja serwisowa</h2>
-            <p>Potwierdź token, numer seryjny i sprzętowy UID przed wysłaniem komendy.</p>
+            <h2 id="activation-title">Aktywacja i przypisanie</h2>
+            <p>
+              Zalogowany użytkownik podaje token, numer seryjny i UID. Własność zostanie nadana
+              dopiero po potwierdzeniu operacji przez STM32.
+            </p>
           </div>
         </header>
 
@@ -239,6 +242,9 @@
           <span>
             Komenda {{ activationResult.commandId }} została utworzona. Stan:
             {{ provisioningStatusLabel(activationResult.provisioningStatus) }}.
+            <template v-if="activationResult.ownershipPending">
+              Przypisanie właściciela oczekuje na potwierdzenie STM32.
+            </template>
           </span>
         </div>
 
@@ -487,7 +493,7 @@
       <div v-else class="provisioning-empty-state">
         <span><i class="pi pi-shield" /></span>
         <h3>Brak tokenów serwisowych</h3>
-        <p>To prawidłowy stan, jeśli wszystkie urządzenia używają automatycznego provisioningu.</p>
+        <p>Brak oczekujących lub historycznych tokenów przypisania dla dostępnych urządzeń.</p>
       </div>
     </section>
   </section>
@@ -550,6 +556,7 @@ interface ActivationResult {
   provisioningStatus: string;
   commandId: string;
   commandStatus: string;
+  ownershipPending: boolean;
   sentToAws: boolean;
   topic: string;
 }

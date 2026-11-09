@@ -1,9 +1,9 @@
-import { IsEnum, IsString } from 'class-validator';
+import { IsEmail, IsEnum } from 'class-validator';
 import { DeviceAccessRole } from '../../common/types';
 
 export class AssignDeviceDto {
-  @IsString()
-  userId!: string;
+  @IsEmail()
+  userEmail!: string;
 
   @IsEnum(DeviceAccessRole)
   role!: DeviceAccessRole;

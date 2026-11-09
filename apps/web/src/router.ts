@@ -15,6 +15,7 @@ const ConfigurationView = () => import('./views/ConfigurationView.vue');
 const ProvisioningView = () => import('./views/ProvisioningView.vue');
 const JobsView = () => import('./views/JobsView.vue');
 const FirmwareView = () => import('./views/FirmwareView.vue');
+const UsersView = () => import('./views/UsersView.vue');
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -31,6 +32,7 @@ export const router = createRouter({
     { path: '/provisioning', name: 'provisioning', component: ProvisioningView },
     { path: '/jobs', name: 'jobs', component: JobsView },
     { path: '/firmware', name: 'firmware', component: FirmwareView },
+    { path: '/users', name: 'users', component: UsersView, meta: { adminOnly: true } },
     {
       path: '/:pathMatch(.*)*',
       name: 'not-found',
@@ -42,7 +44,7 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   const auth = useAuthStore();
-  if (to.name === 'register' && !publicRegistrationEnabled) {
+  if (to.name === 'register' && !publicRegistrationEnabled && !to.query.invite) {
     return { name: 'login' };
   }
   if (to.meta.public) {
@@ -52,10 +54,16 @@ router.beforeEach(async (to) => {
     return { name: 'dashboard' };
   }
   if (auth.isAuthenticated) {
+    if (to.meta.adminOnly && auth.user?.systemRole !== 'SYSTEM_ADMIN') {
+      return { name: 'dashboard' };
+    }
     return true;
   }
   try {
     await auth.loadMe();
+    if (to.meta.adminOnly && auth.user?.systemRole !== 'SYSTEM_ADMIN') {
+      return { name: 'dashboard' };
+    }
     if (to.meta.unknownRoute) {
       return { name: 'dashboard' };
     }

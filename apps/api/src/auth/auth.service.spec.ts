@@ -1,4 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { MockDataStore } from '../common/store/mock-data.store';
@@ -61,6 +62,63 @@ describe('AuthService persistence', () => {
       'Sesja została unieważniona.'
     );
   }, 20_000);
+
+  it('allows production registration with a valid one-time administrator invitation', async () => {
+    const previousNodeEnv = process.env.NODE_ENV;
+    const previousRegistration = process.env.PUBLIC_REGISTRATION_ENABLED;
+    process.env.NODE_ENV = 'production';
+    process.env.PUBLIC_REGISTRATION_ENABLED = 'false';
+    try {
+      const store = new MockDataStore();
+      await store.ready();
+      const jwt = new JwtService();
+      const service = new AuthService(store, jwt);
+      const token = 'INV-valid-registration-token-123456';
+      store.userInvitations.push({
+        id: 'invitation-1',
+        email: 'invited@example.invalid',
+        name: 'Zaproszony użytkownik',
+        tokenHash: createHash('sha256').update(token, 'utf8').digest('hex'),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        consumedAt: null,
+        revokedAt: null,
+        createdByUserId: store.users[0].id,
+        createdAt: new Date().toISOString()
+      });
+
+      await expect(
+        service.register({
+          name: 'Zaproszony użytkownik',
+          email: 'invited@example.invalid',
+          password: 'Strong-password-123!',
+          invitationToken: token
+        })
+      ).resolves.toMatchObject({
+        user: { email: 'invited@example.invalid' }
+      });
+      expect(store.userInvitations[0].consumedAt).toEqual(expect.any(String));
+
+      await expect(
+        service.register({
+          name: 'Druga próba',
+          email: 'other@example.invalid',
+          password: 'Strong-password-123!',
+          invitationToken: token
+        })
+      ).rejects.toThrow('Rejestracja wymaga ważnego zaproszenia');
+    } finally {
+      if (previousNodeEnv === undefined) {
+        delete process.env.NODE_ENV;
+      } else {
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+      if (previousRegistration === undefined) {
+        delete process.env.PUBLIC_REGISTRATION_ENABLED;
+      } else {
+        process.env.PUBLIC_REGISTRATION_ENABLED = previousRegistration;
+      }
+    }
+  });
 
   it('rejects a refresh token when its server-side browser session has expired', async () => {
     const store = new MockDataStore();

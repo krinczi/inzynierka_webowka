@@ -3,6 +3,9 @@
     <div class="auth-panel">
       <p class="eyebrow">STM32H753</p>
       <h1>Rejestracja</h1>
+      <p v-if="invitedRegistration" class="muted">
+        Tworzysz konto z jednorazowego zaproszenia administratora.
+      </p>
 
       <form class="form-grid" @submit.prevent="submit">
         <label>
@@ -26,6 +29,10 @@
             required
           />
         </label>
+        <label v-if="invitedRegistration">
+          Token zaproszenia
+          <input v-model="invitationToken" type="password" autocomplete="off" required />
+        </label>
         <p class="muted">
           Minimum 12 znaków, w tym mała i wielka litera, cyfra oraz znak specjalny.
         </p>
@@ -45,20 +52,28 @@
 
 <script setup lang="ts">
 import { ref } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 
 const auth = useAuthStore();
 const router = useRouter();
+const route = useRoute();
+const invitedRegistration = typeof route.query.invite === 'string';
 const name = ref('');
 const email = ref('');
 const password = ref('');
+const invitationToken = ref(invitedRegistration ? String(route.query.invite) : '');
 const error = ref('');
 
 async function submit() {
   error.value = '';
   try {
-    await auth.register(name.value, email.value, password.value);
+    await auth.register(
+      name.value,
+      email.value,
+      password.value,
+      invitationToken.value || undefined
+    );
     await router.push('/');
   } catch (caught) {
     error.value = caught instanceof Error ? caught.message : 'Nie udało się utworzyć konta.';

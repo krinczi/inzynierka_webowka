@@ -1,5 +1,27 @@
 <template>
-  <section v-if="device" class="grid">
+  <section v-if="deviceLoading" class="panel detail-state" aria-live="polite">
+    <i class="pi pi-spin pi-spinner" aria-hidden="true" />
+    <div>
+      <p class="eyebrow">Urządzenie</p>
+      <h2>Ładowanie szczegółów</h2>
+      <p class="muted">Pobieranie aktualnego stanu i uprawnień.</p>
+    </div>
+  </section>
+
+  <section v-else-if="deviceLoadError" class="panel detail-state detail-error-state" role="alert">
+    <i class="pi pi-lock" aria-hidden="true" />
+    <div>
+      <p class="eyebrow">Dostęp do urządzenia</p>
+      <h2>Nie można otworzyć szczegółów</h2>
+      <p>{{ deviceLoadError }}</p>
+      <RouterLink class="primary-button" to="/devices">
+        <i class="pi pi-arrow-left" aria-hidden="true" />
+        Wróć do urządzeń
+      </RouterLink>
+    </div>
+  </section>
+
+  <section v-else-if="device" class="grid">
     <div class="device-card">
       <header>
         <div>
@@ -305,23 +327,99 @@
       </section>
     </div>
 
-    <section class="panel">
+    <section class="panel device-access-panel">
       <div class="panel-header">
-        <h2>Przypisania użytkowników</h2>
+        <div>
+          <p class="eyebrow">Kontrola dostępu</p>
+          <h2>Użytkownicy i role</h2>
+          <p class="muted">
+            Właściciel zarządza dostępem, technik obsługuje serwis, operator steruje urządzeniem, a
+            obserwator ma dostęp tylko do odczytu.
+          </p>
+        </div>
+        <StatusBadge :label="device.ownershipStatus" />
       </div>
-      <table class="data-table">
+
+      <form
+        v-if="device.canManageAssignments"
+        class="device-access-form"
+        @submit.prevent="grantAccess"
+      >
+        <label>
+          E-mail istniejącego konta
+          <input
+            v-model.trim="assignmentEmail"
+            type="email"
+            autocomplete="off"
+            placeholder="uzytkownik@example.com"
+            required
+          />
+        </label>
+        <label>
+          Rola
+          <select v-model="assignmentRole">
+            <option v-for="role in accessRoles" :key="role" :value="role">
+              {{ accessRoleLabel(role) }}
+            </option>
+          </select>
+        </label>
+        <button class="primary-button" type="submit" :disabled="assignmentPending">
+          <i class="pi pi-user-plus" />
+          {{ assignmentPending ? 'Zapisywanie…' : 'Nadaj dostęp' }}
+        </button>
+      </form>
+
+      <p v-if="assignmentResult" class="success-message">{{ assignmentResult }}</p>
+      <p v-if="assignmentError" class="error-message">{{ assignmentError }}</p>
+
+      <div v-if="device.assignments.length === 0" class="empty-access-state">
+        <i class="pi pi-shield" />
+        <div>
+          <strong>Urządzenie oczekuje na właściciela</strong>
+          <p>Własność zostanie nadana po aktywacji tokenem i potwierdzeniu komendy przez STM32.</p>
+        </div>
+      </div>
+
+      <table v-else class="data-table device-access-table">
         <thead>
           <tr>
-            <th>User ID</th>
+            <th>Konto</th>
             <th>Rola</th>
             <th>Od</th>
+            <th v-if="device.canManageAssignments" aria-label="Działania"></th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="assignment in device.assignments" :key="assignment.userId">
-            <td>{{ assignment.userId }}</td>
-            <td><StatusBadge :label="assignment.role" /></td>
+            <td>
+              <strong>{{ assignment.userName }}</strong>
+              <small>{{ assignment.userEmail }}</small>
+            </td>
+            <td>
+              <select
+                v-if="device.canManageAssignments"
+                :value="assignment.role"
+                :disabled="assignmentPendingUserId === assignment.userId"
+                :aria-label="`Rola użytkownika ${assignment.userEmail}`"
+                @change="changeAccessRole(assignment, $event)"
+              >
+                <option v-for="role in accessRoles" :key="role" :value="role">
+                  {{ accessRoleLabel(role) }}
+                </option>
+              </select>
+              <StatusBadge v-else :label="assignment.role" />
+            </td>
             <td>{{ new Date(assignment.createdAt).toLocaleString() }}</td>
+            <td v-if="device.canManageAssignments">
+              <button
+                class="secondary-button compact-button"
+                type="button"
+                :disabled="assignmentPendingUserId === assignment.userId"
+                @click="revokeAccess(assignment)"
+              >
+                <i class="pi pi-user-minus" /> Odbierz
+              </button>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -514,6 +612,8 @@ import { useRealtimeRefresh } from '../services/realtime';
 
 const route = useRoute();
 const device = ref<Record<string, any> | null>(null);
+const deviceLoading = ref(true);
+const deviceLoadError = ref('');
 const commandSending = ref(false);
 const commandResult = ref('');
 const commandError = ref('');
@@ -541,6 +641,13 @@ const recommissionPending = ref(false);
 const recommissionError = ref('');
 const recommissionChallenge = ref('');
 const recommissionChallengeExpiresAt = ref('');
+const accessRoles = ['OWNER', 'TECHNICIAN', 'OPERATOR', 'VIEWER'] as const;
+const assignmentEmail = ref('');
+const assignmentRole = ref<(typeof accessRoles)[number]>('VIEWER');
+const assignmentPending = ref(false);
+const assignmentPendingUserId = ref('');
+const assignmentResult = ref('');
+const assignmentError = ref('');
 const canSendDeviceCommands = computed(() => {
   const current = device.value;
   return Boolean(
@@ -596,7 +703,92 @@ async function loadDevice() {
   device.value = await api<Record<string, any>>(`/devices/${route.params.id}`);
 }
 
-onMounted(loadDevice);
+async function refreshDevice() {
+  try {
+    deviceLoadError.value = '';
+    await loadDevice();
+  } catch (error) {
+    device.value = null;
+    deviceLoadError.value =
+      error instanceof Error ? error.message : 'Nie udało się pobrać szczegółów urządzenia.';
+  } finally {
+    deviceLoading.value = false;
+  }
+}
+
+function accessRoleLabel(role: string) {
+  return (
+    {
+      OWNER: 'Właściciel',
+      TECHNICIAN: 'Technik',
+      OPERATOR: 'Operator',
+      VIEWER: 'Obserwator'
+    }[role] ?? role
+  );
+}
+
+async function grantAccess() {
+  if (!assignmentEmail.value) return;
+  assignmentPending.value = true;
+  assignmentResult.value = '';
+  assignmentError.value = '';
+  try {
+    await api(`/devices/${route.params.id}/assignments`, {
+      method: 'POST',
+      body: JSON.stringify({
+        userEmail: assignmentEmail.value,
+        role: assignmentRole.value
+      })
+    });
+    assignmentResult.value = `Nadano rolę ${accessRoleLabel(assignmentRole.value)} kontu ${assignmentEmail.value}.`;
+    assignmentEmail.value = '';
+    assignmentRole.value = 'VIEWER';
+    await loadDevice();
+  } catch (error) {
+    assignmentError.value = error instanceof Error ? error.message : 'Nie udało się nadać dostępu.';
+  } finally {
+    assignmentPending.value = false;
+  }
+}
+
+async function changeAccessRole(assignment: Record<string, any>, event: Event) {
+  const role = (event.target as HTMLSelectElement).value;
+  assignmentPendingUserId.value = assignment.userId;
+  assignmentResult.value = '';
+  assignmentError.value = '';
+  try {
+    await api(`/devices/${route.params.id}/assignments`, {
+      method: 'POST',
+      body: JSON.stringify({ userEmail: assignment.userEmail, role })
+    });
+    assignmentResult.value = `Zmieniono rolę konta ${assignment.userEmail}.`;
+  } catch (error) {
+    assignmentError.value = error instanceof Error ? error.message : 'Nie udało się zmienić roli.';
+  } finally {
+    assignmentPendingUserId.value = '';
+    await loadDevice();
+  }
+}
+
+async function revokeAccess(assignment: Record<string, any>) {
+  assignmentPendingUserId.value = assignment.userId;
+  assignmentResult.value = '';
+  assignmentError.value = '';
+  try {
+    await api(`/devices/${route.params.id}/assignments/${assignment.userId}`, {
+      method: 'DELETE'
+    });
+    assignmentResult.value = `Odebrano dostęp kontu ${assignment.userEmail}.`;
+  } catch (error) {
+    assignmentError.value =
+      error instanceof Error ? error.message : 'Nie udało się odebrać dostępu.';
+  } finally {
+    assignmentPendingUserId.value = '';
+    await loadDevice();
+  }
+}
+
+onMounted(refreshDevice);
 useRealtimeRefresh(
   [
     'iot.status',
@@ -607,7 +799,7 @@ useRealtimeRefresh(
     'iot.command.result',
     'iot.config.reported'
   ],
-  loadDevice
+  refreshDevice
 );
 
 async function sendLedCommand(value: boolean) {
@@ -791,6 +983,112 @@ function certificateHint(certificateId?: string | null) {
 </script>
 
 <style scoped>
+.detail-state {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  max-width: 760px;
+}
+
+.detail-state > i {
+  display: grid;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+  color: var(--text-soft);
+  font-size: 1.1rem;
+}
+
+.detail-state h2 {
+  margin: 4px 0 8px;
+}
+
+.detail-state p {
+  margin: 0;
+}
+
+.detail-error-state > i {
+  border-color: color-mix(in srgb, var(--red) 34%, var(--border));
+  color: var(--red);
+}
+
+.detail-error-state .primary-button {
+  width: fit-content;
+  margin-top: 18px;
+}
+
+.device-access-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.device-access-panel .panel-header p {
+  max-width: 720px;
+  margin: 6px 0 0;
+}
+
+.device-access-form {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) minmax(180px, 0.8fr) auto;
+  gap: 12px;
+  align-items: end;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.device-access-form label {
+  display: grid;
+  gap: 7px;
+  color: var(--text-soft);
+  font-size: 0.78rem;
+  font-weight: 650;
+}
+
+.device-access-table td:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.device-access-table td:first-child small {
+  color: var(--text-muted);
+}
+
+.device-access-table select {
+  min-width: 145px;
+}
+
+.compact-button {
+  min-height: 34px;
+  padding: 7px 10px;
+  white-space: nowrap;
+}
+
+.empty-access-state {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel-soft);
+}
+
+.empty-access-state > i {
+  margin-top: 2px;
+  color: var(--amber);
+}
+
+.empty-access-state p {
+  margin: 5px 0 0;
+  color: var(--text-muted);
+}
+
 .device-decommission-panel {
   display: grid;
   gap: 18px;
@@ -940,6 +1238,14 @@ function certificateHint(certificateId?: string | null) {
 }
 
 @media (max-width: 760px) {
+  .device-access-form {
+    grid-template-columns: 1fr;
+  }
+
+  .device-access-table {
+    min-width: 680px;
+  }
+
   .device-decommission-identity,
   .device-decommission-form {
     grid-template-columns: 1fr;

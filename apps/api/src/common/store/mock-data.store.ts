@@ -33,6 +33,7 @@ import {
   ProvisioningTokenRecord,
   SystemRole,
   TelemetryRecord,
+  UserInvitationRecord,
   UserRecord
 } from '../types';
 
@@ -42,6 +43,7 @@ export class MockDataStore {
   private syncedFromPrisma = false;
 
   users: UserRecord[] = [];
+  userInvitations: UserInvitationRecord[] = [];
   devices: DeviceRecord[] = [];
   assignments: DeviceAssignmentRecord[] = [];
   telemetry: TelemetryRecord[] = [];
@@ -669,6 +671,7 @@ export class MockDataStore {
         activationCommandId: token.activationCommandId ?? null,
         activationStartedAt: this.isoOrNull(token.activationStartedAt),
         activationHardwareUid: token.activationHardwareUid ?? null,
+        claimedByUserId: token.claimedByUserId ?? null,
         consumedAt: this.isoOrNull(token.consumedAt),
         revokedAt: this.isoOrNull(token.revokedAt),
         revokedByUserId: token.revokedByUserId ?? null,

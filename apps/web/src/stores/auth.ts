@@ -40,13 +40,13 @@ export const useAuthStore = defineStore('auth', {
         this.loading = false;
       }
     },
-    async register(name: string, email: string, password: string) {
+    async register(name: string, email: string, password: string, invitationToken?: string) {
       this.loading = true;
       try {
         this.setSession(
           await api<AuthResponse>('/auth/register', {
             method: 'POST',
-            body: JSON.stringify({ name, email, password })
+            body: JSON.stringify({ name, email, password, invitationToken })
           })
         );
       } finally {

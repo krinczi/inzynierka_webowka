@@ -129,6 +129,18 @@ export interface UserRecord {
   refreshTokenHash?: string;
 }
 
+export interface UserInvitationRecord {
+  id: string;
+  email: string;
+  name: string;
+  tokenHash: string;
+  expiresAt: string;
+  consumedAt: string | null;
+  revokedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+}
+
 export interface DeviceConfiguration {
   telemetry: {
     frequencySeconds: number;
@@ -331,6 +343,7 @@ export interface ProvisioningTokenRecord {
   activationCommandId: string | null;
   activationStartedAt: string | null;
   activationHardwareUid: string | null;
+  claimedByUserId?: string | null;
   consumedAt: string | null;
   revokedAt: string | null;
   revokedByUserId: string | null;

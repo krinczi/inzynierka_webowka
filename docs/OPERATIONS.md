@@ -101,6 +101,10 @@ Plik bufora może zawierać diagnostykę i dane urządzeń, dlatego wolumen nale
 
 Zwykła edycja urządzenia może zmienić nazwę i kontrolowany status cyklu życia. `connectionStatus`, `firmwareVersion` oraz `provisioningStatus` są polami należącymi do urządzenia i nie są przyjmowane przez ogólny endpoint `PATCH /devices/:id`. Aktualizują je wyłącznie zweryfikowane komunikaty ingest, provisioning i wyniki jobów, co zapobiega rozbieżności pomiędzy UI, bazą oraz rzeczywistym STM32.
 
+Nowe urządzenie wykryte przez kanał MQTT nie jest automatycznie przypisywane do administratora. Pozostaje w stanie `UNASSIGNED`, a administrator ma do niego dostęp wyłącznie z racji roli systemowej. Własność użytkownika powstaje po aktywacji poprawnym tokenem, sprawdzeniu numeru seryjnego i UID oraz odpowiedzi `ACKED` z STM32. Do tego czasu token zawiera rezerwację konta, co zapobiega równoległemu przejęciu. Błąd urządzenia zwalnia rezerwację. Po przypisaniu właściciel może zarządzać rolami po adresie e-mail istniejącego konta; nie wolno usunąć lub zdegradować ostatniego `OWNER`.
+
+Przy wyłączonej publicznej rejestracji administrator tworzy konto pośrednio przez jednorazowe zaproszenie w widoku **Użytkownicy**. Token zaproszenia jest ważny 24 godziny, w bazie występuje tylko jako hash, a użytkownik sam wybiera hasło. Utworzenie kolejnego zaproszenia dla tego samego adresu unieważnia poprzednie. Dopiero po zakończeniu rejestracji adres e-mail może zostać użyty w przypisaniu urządzenia.
+
 ## Cykl życia urządzenia
 
 - Factory reset jest operacją właściciela. Operator podaje dokładny hardware UID i jawnie potwierdza operację. STM32 utrwala żądanie, potwierdza je, czyści stan lokalny po restarcie i ponownie rozpoczyna Fleet Provisioning, jeżeli UID nadal znajduje się na allowliście.

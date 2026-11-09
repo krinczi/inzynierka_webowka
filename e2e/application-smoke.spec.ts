@@ -38,6 +38,22 @@ async function authenticateAndMockApi(page: Page) {
       await route.fulfill({ json: [device] });
       return;
     }
+    if (url.pathname === '/api/users' && route.request().method() === 'GET') {
+      await route.fulfill({ json: [user] });
+      return;
+    }
+    if (url.pathname === '/api/users/invitations') {
+      await route.fulfill({
+        json: {
+          id: 'invitation-e2e',
+          name: 'Nowa osoba',
+          email: 'new.user@example.invalid',
+          expiresAt: '2026-08-27T10:00:00.000Z',
+          token: 'INV-e2e-token'
+        }
+      });
+      return;
+    }
     if (url.pathname === '/api/telemetry') {
       await route.fulfill({
         json: [
@@ -102,6 +118,14 @@ test('login does not expose demo credentials and starts with empty fields', asyn
   await expect(page.getByLabel('Hasło')).toHaveValue('');
 });
 
+test('invitation link opens registration with its one-time token', async ({ page }) => {
+  await page.goto('/register?invite=INV-browser-test-token-123456');
+
+  await expect(page.getByRole('heading', { name: 'Rejestracja' })).toBeVisible();
+  await expect(page.getByText('jednorazowego zaproszenia administratora')).toBeVisible();
+  await expect(page.getByLabel('Token zaproszenia')).toHaveValue('INV-browser-test-token-123456');
+});
+
 test('authenticated navigation supports keyboard focus and both themes', async ({ page }) => {
   await authenticateAndMockApi(page);
   await page.goto('/devices');
@@ -156,4 +180,38 @@ test('administrator can inspect and replay a worker dead letter', async ({ page 
   await expect(page.getByText('Ingest API returned 400')).toBeVisible();
   await page.locator('.ingest-dlq-entry-actions .secondary-button').click();
   await expect(page.getByText('Wiadomość wróciła do kolejki dostarczeń.')).toBeVisible();
+});
+
+test('administrator can create a one-time user invitation', async ({ page }) => {
+  await authenticateAndMockApi(page);
+  await page.goto('/users');
+
+  await expect(page.getByRole('heading', { name: 'Konta użytkowników' })).toBeVisible();
+  await page.getByLabel('Imię i nazwisko').fill('Nowa osoba');
+  await page.getByLabel('E-mail').fill('new.user@example.invalid');
+  await page.getByRole('button', { name: 'Utwórz zaproszenie' }).click();
+
+  await expect(page.getByText('Link dla new.user@example.invalid')).toBeVisible();
+  await expect(page.getByLabel('Link zaproszenia')).toHaveValue(
+    /\/register\?invite=INV-e2e-token$/
+  );
+});
+
+test('device details show a safe recovery view when access is denied', async ({ page }) => {
+  await authenticateAndMockApi(page);
+  await page.route('**/api/devices/device-forbidden', async (route) => {
+    await route.fulfill({
+      status: 403,
+      json: { message: 'Brak uprawnień do urządzenia.' }
+    });
+  });
+
+  await page.goto('/devices/device-forbidden');
+
+  await expect(page.getByRole('heading', { name: 'Nie można otworzyć szczegółów' })).toBeVisible();
+  await expect(page.getByText('Brak uprawnień do urządzenia.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Wróć do urządzeń' })).toHaveAttribute(
+    'href',
+    '/devices'
+  );
 });

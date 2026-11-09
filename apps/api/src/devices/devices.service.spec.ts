@@ -7,6 +7,7 @@ import {
   CommandStatus,
   ConnectionStatus,
   CredentialRetirementStatus,
+  DeviceAccessRole,
   DeviceLifecycleStatus,
   SystemRole
 } from '../common/types';
@@ -168,6 +169,59 @@ describe('DevicesService', () => {
     );
     expect(prisma.command.upsert).toHaveBeenCalled();
     expect(prisma.event.upsert).toHaveBeenCalled();
+  });
+
+  it('releases a pending ownership claim when the STM32 provisioning command times out', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    store.assignments = store.assignments.filter((assignment) => assignment.deviceId !== device.id);
+    store.commands.push({
+      id: 'command-provisioning-timeout',
+      commandId: 'cmd-provisioning-timeout',
+      deviceId: device.id,
+      type: 'provisioning.apply',
+      value: { hardwareUid: '00112233445566778899AABB' },
+      topic: `iot/v1/dev/devices/${device.deviceId}/cmd`,
+      sentToAws: true,
+      status: CommandStatus.Sent,
+      requestedByUserId: admin.id,
+      requestedAt: new Date(Date.now() - 61_000).toISOString()
+    });
+    store.provisioningTokens.push({
+      id: 'token-provisioning-timeout',
+      deviceId: device.id,
+      tokenHash: 'c'.repeat(64),
+      tokenHint: 'ACT-…WAIT',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      maxAttempts: 5,
+      attempts: 1,
+      lastAttemptAt: new Date(Date.now() - 61_000).toISOString(),
+      nextAttemptAt: null,
+      activationCommandId: 'cmd-provisioning-timeout',
+      activationStartedAt: new Date(Date.now() - 61_000).toISOString(),
+      activationHardwareUid: '00112233445566778899AABB',
+      claimedByUserId: admin.id,
+      consumedAt: null,
+      revokedAt: null,
+      revokedByUserId: null,
+      revocationCommandId: null,
+      revocationStartedAt: null,
+      revocationCompletedAt: null,
+      createdByUserId: admin.id,
+      createdAt: new Date(Date.now() - 120_000).toISOString()
+    });
+    const service = new DevicesService(store, createAwsIotServiceMock());
+
+    await expect(service.expireStaleCommands(device.id)).resolves.toBe(1);
+    expect(store.provisioningTokens[0]).toMatchObject({
+      activationCommandId: null,
+      activationStartedAt: null,
+      claimedByUserId: null,
+      nextAttemptAt: expect.any(String)
+    });
+    expect(device.provisioningStatus).toBe('FAILED');
   });
 
   it('rejects setting DECOMMISSIONED through the generic device update', async () => {
@@ -863,6 +917,65 @@ describe('DevicesService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
 
     expect(awsIotService.publishCommand).not.toHaveBeenCalled();
+  });
+
+  it('assigns access by account email and records grant and revocation events', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const target = store.users.find((user) => user.email === 'operator@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    store.assignments = store.assignments.filter(
+      (assignment) => !(assignment.deviceId === device.id && assignment.userId === target.id)
+    );
+    const service = new DevicesService(store, createAwsIotServiceMock());
+    const session = { sub: admin.id, email: admin.email, systemRole: admin.systemRole };
+
+    await expect(
+      service.assign(
+        device.id,
+        { userEmail: target.email, role: DeviceAccessRole.Technician },
+        session
+      )
+    ).resolves.toMatchObject({ userId: target.id, role: DeviceAccessRole.Technician });
+    expect(store.events).toContainEqual(
+      expect.objectContaining({ code: 'DEVICE_ACCESS_GRANTED', deviceId: device.id })
+    );
+
+    await expect(service.revokeAssignment(device.id, target.id, session)).resolves.toEqual({
+      success: true
+    });
+    expect(store.assignments).not.toContainEqual(
+      expect.objectContaining({ deviceId: device.id, userId: target.id })
+    );
+    expect(store.events).toContainEqual(
+      expect.objectContaining({ code: 'DEVICE_ACCESS_REVOKED', deviceId: device.id })
+    );
+  });
+
+  it('does not allow demoting or removing the last device owner', async () => {
+    const store = new MockDataStore();
+    await store.ready();
+    const admin = store.users.find((user) => user.email === 'admin@example.com')!;
+    const device = store.devices.find((entry) => entry.deviceId === 'stm32h753-prod-001')!;
+    const ownerAssignment = store.assignments.find(
+      (assignment) =>
+        assignment.deviceId === device.id && assignment.role === DeviceAccessRole.Owner
+    )!;
+    const owner = store.users.find((entry) => entry.id === ownerAssignment.userId)!;
+    store.assignments = store.assignments.filter(
+      (assignment) =>
+        assignment.deviceId !== device.id || assignment.userId === ownerAssignment.userId
+    );
+    const service = new DevicesService(store, createAwsIotServiceMock());
+    const session = { sub: admin.id, email: admin.email, systemRole: admin.systemRole };
+
+    await expect(
+      service.assign(device.id, { userEmail: owner.email, role: DeviceAccessRole.Viewer }, session)
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.revokeAssignment(device.id, owner.id, session)).rejects.toBeInstanceOf(
+      ConflictException
+    );
   });
 
   it('publishes a guarded manual rollback only when policy and device state allow it', async () => {

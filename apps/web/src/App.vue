@@ -110,7 +110,7 @@ const theme = ref<'light' | 'dark'>('light');
 const retryingConnection = ref(false);
 const connection = useConnectionStatus();
 
-const navigation = [
+const navigation = computed(() => [
   { to: '/', label: 'Dashboard', icon: 'pi pi-th-large' },
   { to: '/devices', label: 'Urządzenia', icon: 'pi pi-microchip' },
   { to: '/telemetry', label: 'Telemetria', icon: 'pi pi-chart-line' },
@@ -119,8 +119,11 @@ const navigation = [
   { to: '/configuration', label: 'Konfiguracja', icon: 'pi pi-sliders-h' },
   { to: '/provisioning', label: 'Provisioning', icon: 'pi pi-key' },
   { to: '/jobs', label: 'Joby', icon: 'pi pi-briefcase' },
-  { to: '/firmware', label: 'Firmware', icon: 'pi pi-upload' }
-];
+  { to: '/firmware', label: 'Firmware', icon: 'pi pi-upload' },
+  ...(auth.user?.systemRole === 'SYSTEM_ADMIN'
+    ? [{ to: '/users', label: 'Użytkownicy', icon: 'pi pi-users' }]
+    : [])
+]);
 
 const titles: Record<string, string> = {
   dashboard: 'Dashboard',
@@ -132,7 +135,8 @@ const titles: Record<string, string> = {
   configuration: 'Konfiguracja',
   provisioning: 'Provisioning',
   jobs: 'Joby serwisowe',
-  firmware: 'Aktualizacje firmware'
+  firmware: 'Aktualizacje firmware',
+  users: 'Użytkownicy i dostęp'
 };
 
 const isAuthRoute = computed(() => route.meta.public);

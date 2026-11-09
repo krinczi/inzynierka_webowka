@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -61,6 +71,15 @@ export class DevicesController {
   @Post(':id/assignments')
   assign(@Param('id') id: string, @Body() dto: AssignDeviceDto, @CurrentUser() user: SessionUser) {
     return this.devicesService.assign(id, dto, user);
+  }
+
+  @Delete(':id/assignments/:userId')
+  revokeAssignment(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+    @CurrentUser() user: SessionUser
+  ) {
+    return this.devicesService.revokeAssignment(id, userId, user);
   }
 
   @Post(':id/commands')

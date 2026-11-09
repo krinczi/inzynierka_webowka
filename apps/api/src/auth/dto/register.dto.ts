@@ -1,4 +1,4 @@
-import { IsEmail, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @IsString()
@@ -15,4 +15,10 @@ export class RegisterDto {
     message: 'Hasło musi zawierać małą i wielką literę, cyfrę oraz znak specjalny.'
   })
   password!: string;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(20)
+  @MaxLength(128)
+  invitationToken?: string;
 }

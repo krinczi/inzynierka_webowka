@@ -70,7 +70,7 @@ export class DevicesService {
   async list(user: SessionUser) {
     await this.store.ready();
     if (user.systemRole === SystemRole.SystemAdmin) {
-      return this.enrichDevices(this.store.devices);
+      return this.enrichDevices(this.store.devices, user);
     }
 
     const allowedDeviceIds = new Set(
@@ -79,7 +79,8 @@ export class DevicesService {
         .map((assignment) => assignment.deviceId)
     );
     return this.enrichDevices(
-      this.store.devices.filter((device) => allowedDeviceIds.has(device.id))
+      this.store.devices.filter((device) => allowedDeviceIds.has(device.id)),
+      user
     );
   }
 
@@ -87,13 +88,22 @@ export class DevicesService {
     await this.store.ready();
     const device = await this.getAuthorizedDevice(id, user);
     await this.expireStaleCommands(id);
-    const assignments = this.store.assignments.filter((assignment) => assignment.deviceId === id);
+    const assignments = this.store.assignments
+      .filter((assignment) => assignment.deviceId === id)
+      .map((assignment) => {
+        const assignedUser = this.store.users.find((entry) => entry.id === assignment.userId);
+        return {
+          ...assignment,
+          userName: assignedUser?.name ?? 'Nieznany użytkownik',
+          userEmail: assignedUser?.email ?? null
+        };
+      });
     const currentJob = device.currentJobId
       ? this.store.jobs.find((job) => job.id === device.currentJobId)
       : null;
 
     return {
-      ...this.enrichDevice(device),
+      ...this.enrichDevice(device, user),
       assignments,
       currentJob,
       latestTelemetry: this.store.telemetry
@@ -227,8 +237,9 @@ export class DevicesService {
       role: DeviceAccessRole.Owner,
       createdAt: now
     });
+    await this.persistAssignment(user.sub, device.id, DeviceAccessRole.Owner, now);
 
-    return this.enrichDevice(device);
+    return this.enrichDevice(device, user);
   }
 
   async update(id: string, dto: UpdateDeviceDto, user: SessionUser) {
@@ -258,7 +269,7 @@ export class DevicesService {
     if (dto.status !== undefined) device.status = dto.status;
     device.updatedAt = new Date().toISOString();
     await this.persistDevice(device);
-    return this.enrichDevice(device);
+    return this.enrichDevice(device, user);
   }
 
   async telemetry(id: string, user: SessionUser, limit = 100) {
@@ -293,6 +304,31 @@ export class DevicesService {
           ? [DeviceAccessRole.Owner, DeviceAccessRole.Technician]
           : [DeviceAccessRole.Owner, DeviceAccessRole.Technician, DeviceAccessRole.Operator]
     );
+    return this.dispatchCommand(device, dto, user);
+  }
+
+  async sendClaimCommand(id: string, dto: SendDeviceCommandDto, user: SessionUser) {
+    await this.store.ready();
+    const device = this.store.devices.find((entry) => entry.id === id);
+    if (!device) {
+      throw new NotFoundException('Urządzenie nie istnieje.');
+    }
+    if (this.store.assignments.some((assignment) => assignment.deviceId === id)) {
+      throw new ConflictException(
+        'Urządzenie ma już właściciela. Aktywację może wykonać właściciel lub technik.'
+      );
+    }
+    if (dto.type !== 'provisioning.apply') {
+      throw new ForbiddenException('Ścieżka przejęcia obsługuje wyłącznie aktywację urządzenia.');
+    }
+    return this.dispatchCommand(device, dto, user);
+  }
+
+  private async dispatchCommand(
+    device: DeviceRecord,
+    dto: SendDeviceCommandDto,
+    user: SessionUser
+  ) {
     const now = new Date();
     if (device.status === DeviceLifecycleStatus.Decommissioned) {
       throw new ConflictException('Nie można wysyłać komend do wycofanego urządzenia.');
@@ -696,19 +732,76 @@ export class DevicesService {
 
   async assign(id: string, dto: AssignDeviceDto, user: SessionUser) {
     await this.getAuthorizedDevice(id, user, [DeviceAccessRole.Owner]);
+    const pendingClaim = this.store.provisioningTokens.some(
+      (token) =>
+        token.deviceId === id &&
+        token.claimedByUserId &&
+        token.activationCommandId &&
+        !token.consumedAt &&
+        !token.revokedAt
+    );
+    if (pendingClaim) {
+      throw new ConflictException(
+        'Nie można zmieniać dostępu podczas oczekiwania na potwierdzenie przejęcia przez STM32.'
+      );
+    }
+    const targetUser = this.store.users.find(
+      (entry) => entry.email.toLowerCase() === dto.userEmail.trim().toLowerCase()
+    );
+    if (!targetUser) {
+      throw new NotFoundException('Nie znaleziono aktywnego konta o podanym adresie e-mail.');
+    }
     const now = new Date().toISOString();
     const existing = this.store.assignments.find(
-      (assignment) => assignment.deviceId === id && assignment.userId === dto.userId
+      (assignment) => assignment.deviceId === id && assignment.userId === targetUser.id
     );
 
     if (existing) {
+      if (existing.role === DeviceAccessRole.Owner && dto.role !== DeviceAccessRole.Owner) {
+        this.assertAnotherOwnerExists(id, existing.userId);
+      }
       existing.role = dto.role;
-      return existing;
+      await this.persistAssignment(existing.userId, id, existing.role, existing.createdAt);
+      await this.recordAccessEvent(
+        id,
+        'DEVICE_ACCESS_CHANGED',
+        `Zmieniono rolę ${targetUser.email} na ${dto.role}. Operację wykonał ${user.email}.`
+      );
+      return { ...existing, userName: targetUser.name, userEmail: targetUser.email };
     }
 
-    const assignment = { userId: dto.userId, deviceId: id, role: dto.role, createdAt: now };
+    const assignment = { userId: targetUser.id, deviceId: id, role: dto.role, createdAt: now };
     this.store.assignments.push(assignment);
-    return assignment;
+    await this.persistAssignment(targetUser.id, id, dto.role, now);
+    await this.recordAccessEvent(
+      id,
+      'DEVICE_ACCESS_GRANTED',
+      `Nadano rolę ${dto.role} użytkownikowi ${targetUser.email}. Operację wykonał ${user.email}.`
+    );
+    return { ...assignment, userName: targetUser.name, userEmail: targetUser.email };
+  }
+
+  async revokeAssignment(id: string, targetUserId: string, user: SessionUser) {
+    await this.getAuthorizedDevice(id, user, [DeviceAccessRole.Owner]);
+    const assignmentIndex = this.store.assignments.findIndex(
+      (entry) => entry.deviceId === id && entry.userId === targetUserId
+    );
+    if (assignmentIndex < 0) {
+      throw new NotFoundException('To konto nie ma dostępu do urządzenia.');
+    }
+    const assignment = this.store.assignments[assignmentIndex];
+    if (assignment.role === DeviceAccessRole.Owner) {
+      this.assertAnotherOwnerExists(id, targetUserId);
+    }
+    const targetUser = this.store.users.find((entry) => entry.id === targetUserId);
+    this.store.assignments.splice(assignmentIndex, 1);
+    await this.deleteAssignment(targetUserId, id);
+    await this.recordAccessEvent(
+      id,
+      'DEVICE_ACCESS_REVOKED',
+      `Odebrano dostęp użytkownikowi ${targetUser?.email ?? targetUserId}. Operację wykonał ${user.email}.`
+    );
+    return { success: true };
   }
 
   async setProvisioningState(id: string, status: ProvisioningStatus, hardwareUid?: string) {
@@ -765,21 +858,31 @@ export class DevicesService {
     return device;
   }
 
-  private enrichDevices(devices: DeviceRecord[]) {
-    return devices.map((device) => this.enrichDevice(device));
+  private enrichDevices(devices: DeviceRecord[], user?: SessionUser) {
+    return devices.map((device) => this.enrichDevice(device, user));
   }
 
-  private enrichDevice(device: DeviceRecord) {
+  private enrichDevice(device: DeviceRecord, user?: SessionUser) {
     const activeJob = device.currentJobId
       ? this.store.jobs.find((job) => job.id === device.currentJobId)
       : null;
     const connectionStatus = this.effectiveConnectionStatus(device);
+    const assignments = this.store.assignments.filter(
+      (assignment) => assignment.deviceId === device.id
+    );
+    const accessRole = user
+      ? (assignments.find((assignment) => assignment.userId === user.sub)?.role ?? null)
+      : null;
     return {
       ...device,
       connectionStatus,
       awsIotConnected:
         connectionStatus === ConnectionStatus.Online ? device.awsIotConnected : false,
       activeJob,
+      ownershipStatus: assignments.length > 0 ? 'ASSIGNED' : 'UNASSIGNED',
+      accessRole,
+      canManageAssignments:
+        user?.systemRole === SystemRole.SystemAdmin || accessRole === DeviceAccessRole.Owner,
       alarmsCount: this.store.events.filter(
         (event) => event.deviceId === device.id && ['ALARM', 'CRITICAL'].includes(event.severity)
       ).length
@@ -1073,6 +1176,9 @@ export class DevicesService {
       )} s.`;
       command.executedAt = executedAt;
       await this.persistCommand(command);
+      if (command.type === 'provisioning.apply') {
+        await this.releaseTimedOutProvisioning(command.commandId, command.deviceId, executedAt);
+      }
 
       const eventId = `${command.id}:timeout`;
       if (this.store.events.some((event) => event.id === eventId)) {
@@ -1093,6 +1199,93 @@ export class DevicesService {
     }
 
     return staleCommands.length;
+  }
+
+  private async releaseTimedOutProvisioning(
+    commandId: string,
+    deviceId: string,
+    timedOutAt: string
+  ) {
+    const token = this.store.provisioningTokens.find(
+      (entry) => entry.activationCommandId === commandId && !entry.consumedAt
+    );
+    if (token) {
+      token.activationCommandId = null;
+      token.activationStartedAt = null;
+      token.claimedByUserId = null;
+      token.nextAttemptAt = new Date(
+        Date.parse(timedOutAt) + Math.min(2 ** Math.min(token.attempts, 6), 60) * 1000
+      ).toISOString();
+      if (this.prisma?.shouldUsePrisma()) {
+        await this.prisma.provisioningToken.updateMany({
+          where: { id: token.id, consumedAt: null },
+          data: {
+            activationCommandId: null,
+            activationStartedAt: null,
+            claimedByUserId: null,
+            nextAttemptAt: new Date(token.nextAttemptAt)
+          }
+        });
+      }
+    }
+
+    const device = this.store.devices.find((entry) => entry.id === deviceId);
+    if (device) {
+      device.provisioningStatus = ProvisioningStatus.Failed;
+      device.updatedAt = timedOutAt;
+      await this.persistDevice(device);
+    }
+  }
+
+  private assertAnotherOwnerExists(deviceId: string, excludedUserId: string) {
+    const hasAnotherOwner = this.store.assignments.some(
+      (assignment) =>
+        assignment.deviceId === deviceId &&
+        assignment.userId !== excludedUserId &&
+        assignment.role === DeviceAccessRole.Owner
+    );
+    if (!hasAnotherOwner) {
+      throw new ConflictException(
+        'Urządzenie musi mieć co najmniej jednego właściciela. Najpierw nadaj rolę OWNER innemu kontu.'
+      );
+    }
+  }
+
+  private async recordAccessEvent(deviceId: string, code: string, message: string) {
+    const event = {
+      id: randomUUID(),
+      deviceId,
+      severity: EventSeverity.Info,
+      code,
+      message,
+      status: EventStatus.Resolved,
+      createdAt: new Date().toISOString()
+    };
+    this.store.events.push(event);
+    await this.persistEvent(event);
+  }
+
+  private async persistAssignment(
+    userId: string,
+    deviceId: string,
+    role: DeviceAccessRole,
+    createdAt: string
+  ) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+    await this.prisma.deviceAssignment.upsert({
+      where: { userId_deviceId: { userId, deviceId } },
+      create: { userId, deviceId, role, createdAt: new Date(createdAt) },
+      update: { role }
+    });
+  }
+
+  private async deleteAssignment(userId: string, deviceId: string) {
+    if (!this.prisma?.shouldUsePrisma()) {
+      return;
+    }
+    await this.prisma.deviceAssignment.deleteMany({ where: { userId, deviceId } });
   }
 
   private async persistDevice(device: DeviceRecord) {

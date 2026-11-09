@@ -29,7 +29,6 @@ import {
   LogLevel,
   ProvisioningTokenRecord,
   ProvisioningStatus,
-  SystemRole,
   TelemetryRecord
 } from '../common/types';
 import { parseReportedConfigurationMessage } from '../configuration/configuration.contract';
@@ -1103,16 +1102,6 @@ export class IotIngestService {
     };
 
     this.store.devices.push(device);
-    const admin = this.store.users.find((user) => user.systemRole === SystemRole.SystemAdmin);
-    if (admin) {
-      this.store.assignments.push({
-        userId: admin.id,
-        deviceId: device.id,
-        role: DeviceAccessRole.Owner,
-        createdAt: now
-      });
-    }
-
     await this.persistDevice(device);
     return device;
   }
@@ -1420,16 +1409,19 @@ export class IotIngestService {
     if (token.revokedAt) {
       token.activationCommandId = null;
       token.activationStartedAt = null;
+      token.claimedByUserId = null;
       await this.persistProvisioningToken(token);
       return;
     }
 
     if (status === CommandStatus.Acked) {
+      await this.claimDeviceOwnership(token, receivedAt);
       token.consumedAt = receivedAt;
       token.nextAttemptAt = null;
     } else {
       token.activationCommandId = null;
       token.activationStartedAt = null;
+      token.claimedByUserId = null;
       token.nextAttemptAt = new Date(
         Date.parse(receivedAt) + Math.min(2 ** Math.min(token.attempts, 6), 60) * 1000
       ).toISOString();
@@ -1454,17 +1446,73 @@ export class IotIngestService {
     );
     for (const token of pendingTokens) {
       if (device.provisioningStatus === ProvisioningStatus.Provisioned) {
+        await this.claimDeviceOwnership(token, receivedAt);
         token.consumedAt = receivedAt;
         token.nextAttemptAt = null;
       } else {
         token.activationCommandId = null;
         token.activationStartedAt = null;
+        token.claimedByUserId = null;
         token.nextAttemptAt = new Date(
           Date.parse(receivedAt) + Math.min(2 ** Math.min(token.attempts, 6), 60) * 1000
         ).toISOString();
       }
       await this.persistProvisioningToken(token);
     }
+  }
+
+  private async claimDeviceOwnership(token: ProvisioningTokenRecord, claimedAt: string) {
+    const claimantId = token.claimedByUserId;
+    if (!claimantId) {
+      return;
+    }
+
+    const assignments = this.store.assignments.filter(
+      (assignment) => assignment.deviceId === token.deviceId
+    );
+    const claimantAssignment = assignments.find((assignment) => assignment.userId === claimantId);
+    if (assignments.length > 0 && !claimantAssignment) {
+      throw new BadRequestException(
+        'Nie można zakończyć przejęcia: urządzenie zostało przypisane do innego konta.'
+      );
+    }
+
+    if (claimantAssignment) {
+      claimantAssignment.role = DeviceAccessRole.Owner;
+    } else {
+      this.store.assignments.push({
+        userId: claimantId,
+        deviceId: token.deviceId,
+        role: DeviceAccessRole.Owner,
+        createdAt: claimedAt
+      });
+    }
+
+    if (this.prisma?.shouldUsePrisma()) {
+      await this.prisma.deviceAssignment.upsert({
+        where: { userId_deviceId: { userId: claimantId, deviceId: token.deviceId } },
+        create: {
+          userId: claimantId,
+          deviceId: token.deviceId,
+          role: DeviceAccessRole.Owner,
+          createdAt: new Date(claimedAt)
+        },
+        update: { role: DeviceAccessRole.Owner }
+      });
+    }
+
+    const claimant = this.store.users.find((user) => user.id === claimantId);
+    const event: EventRecord = {
+      id: randomUUID(),
+      deviceId: token.deviceId,
+      severity: EventSeverity.Info,
+      code: 'DEVICE_OWNERSHIP_CLAIMED',
+      message: `Urządzenie przypisano do właściciela ${claimant?.email ?? claimantId} po potwierdzeniu STM32.`,
+      status: EventStatus.Resolved,
+      createdAt: claimedAt
+    };
+    this.store.events.push(event);
+    await this.persistEvent(event);
   }
 
   private async settleProvisioningRevocation(
@@ -1504,6 +1552,7 @@ export class IotIngestService {
         activationCommandId: token.activationCommandId,
         activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
         activationHardwareUid: token.activationHardwareUid,
+        claimedByUserId: token.claimedByUserId ?? null,
         consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
         revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
         revokedByUserId: token.revokedByUserId,
@@ -1522,6 +1571,7 @@ export class IotIngestService {
         activationCommandId: token.activationCommandId,
         activationStartedAt: token.activationStartedAt ? new Date(token.activationStartedAt) : null,
         activationHardwareUid: token.activationHardwareUid,
+        claimedByUserId: token.claimedByUserId ?? null,
         consumedAt: token.consumedAt ? new Date(token.consumedAt) : null,
         revokedAt: token.revokedAt ? new Date(token.revokedAt) : null,
         revokedByUserId: token.revokedByUserId,

@@ -30,6 +30,12 @@ describe('ProvisioningService', () => {
         status: 'SENT',
         sentToAws: true,
         topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
+      }),
+      sendClaimCommand: vi.fn().mockResolvedValue({
+        commandId: 'cmd-provisioning-1',
+        status: 'SENT',
+        sentToAws: true,
+        topic: `iot/v1/dev/devices/${device.deviceId}/cmd`
       })
     } as unknown as DevicesService;
 
@@ -143,6 +149,28 @@ describe('ProvisioningService', () => {
         user
       )
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('reserves an unassigned device for the activating account until STM confirms it', async () => {
+    const { service, store, device, devicesService } = await createService();
+    const created = await service.createToken({ deviceId: device.id, expiresInMinutes: 10 }, user);
+    store.assignments = store.assignments.filter((assignment) => assignment.deviceId !== device.id);
+
+    const result = await service.activate(
+      { token: created.token, serialNumber: device.serialNumber, hardwareUid },
+      user
+    );
+
+    expect(devicesService.sendClaimCommand).toHaveBeenCalledWith(
+      device.id,
+      expect.objectContaining({ type: 'provisioning.apply' }),
+      user
+    );
+    expect(store.provisioningTokens[0]).toMatchObject({
+      claimedByUserId: user.sub,
+      consumedAt: null
+    });
+    expect(result.ownershipPending).toBe(true);
   });
 
   it('uses a persistent distributed rate limit in Prisma mode', async () => {

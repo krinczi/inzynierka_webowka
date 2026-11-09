@@ -1273,7 +1273,7 @@ Dual-slot zapewnia atomowość, lecz nie jest pełnym wear levelingiem. Ogranicz
 | Events        | lista i potwierdzanie zdarzeń                                |
 | Diagnostics   | logi i sterowanie profilem debug                             |
 | Configuration | desired/reported, historia i synchronizacja Shadow           |
-| Provisioning  | widok urządzeń i zachowany mechanizm tokenowy                |
+| Provisioning  | bootstrap AWS, token przypisania i potwierdzone przejęcie    |
 | Jobs          | tworzenie, retry, refresh i historia wykonań                 |
 | Firmware      | rejestr podpisanych pakietów, upload i trust anchor metadata |
 | Dashboard     | zagregowany stan systemu                                     |
@@ -1294,11 +1294,15 @@ Dokładny prefiks wdrożenia jest konfigurowalny; typowe ścieżki:
 | POST      | `/auth/refresh`                    | odnowienie access token           |
 | POST      | `/auth/logout`                     | zakończenie sesji                 |
 | GET       | `/auth/me`                         | profil                            |
+| GET       | `/users`                           | katalog kont administratora       |
+| POST      | `/users/invitations`               | jednorazowe zaproszenie do konta  |
 | GET/POST  | `/devices`                         | lista i utworzenie wpisu          |
 | GET/PATCH | `/devices/:id`                     | szczegóły i metadane              |
 | GET       | `/devices/:id/telemetry`           | historia urządzenia               |
 | GET       | `/devices/:id/events`              | zdarzenia urządzenia              |
 | POST      | `/devices/:id/commands`            | krótka komenda MQTT               |
+| POST      | `/devices/:id/assignments`         | nadanie lub zmiana roli           |
+| DELETE    | `/devices/:id/assignments/:userId` | odebranie dostępu                 |
 | POST      | `/devices/:id/decommission`        | kontrolowane wycofanie urządzenia |
 | POST      | `/devices/:id/recommission`        | ponowne dopuszczenie urządzenia   |
 | GET/PUT   | `/configuration/:deviceId`         | konfiguracja i desired Shadow     |
@@ -2013,10 +2017,19 @@ Telemetry: PUBLISH OK
 6. Potwierdzić w AWS indywidualny certyfikat i atrybuty.
 7. Potwierdzić, że claim nie jest przypięty do Thing.
 8. Potwierdzić połączenie unikalnym certyfikatem.
-9. Utworzyć/przypisać wpis urządzenia w aplikacji.
-10. Zarchiwizować dowód provisioning bez prywatnych danych.
+9. Potwierdzić, że backend utworzył urządzenie w stanie `UNASSIGNED`; dostęp administratora systemowego nie oznacza własności.
+10. Administrator generuje jednorazowe zaproszenie do konta. Użytkownik otwiera link, potwierdza zaproszony adres e-mail i sam ustawia hasło; w bazie pozostaje wyłącznie hash wykorzystanego tokena.
+11. Po utworzeniu konta wygenerować jednorazowy token przypisania urządzenia i przekazać go bezpiecznym kanałem.
+12. Użytkownik po zalogowaniu podaje token, numer seryjny oraz sprzętowy UID.
+13. Backend rezerwuje przejęcie dla tego konta i wysyła do urządzenia komendę `provisioning.apply`.
+14. Po odpowiedzi `ACKED` utworzyć przypisanie `OWNER`; odpowiedź `FAILED`, timeout albo unieważnienie tokena nie mogą nadać własności.
+15. Zarchiwizować dowód provisioning i przypisania bez prywatnych danych oraz sekretów.
 
-## 20.2. Zmiana konfiguracji
+## 20.2. Zarządzanie dostępem do urządzenia
+
+Właściciel urządzenia oraz administrator systemu mogą wskazać istniejące konto przez dokładny adres e-mail i nadać mu rolę `OWNER`, `TECHNICIAN`, `OPERATOR` albo `VIEWER`. Zmiana roli oraz odebranie dostępu są rejestrowane w dzienniku zdarzeń urządzenia. Walidacja po stronie API blokuje usunięcie lub degradację ostatniego właściciela. Trwające przejęcie tokenem blokuje równoległe ręczne przypisanie, dzięki czemu wynik nie zależy od kolejności równoczesnych żądań.
+
+## 20.3. Zmiana konfiguracji
 
 1. Operator otwiera konfigurację urządzenia.
 2. Aplikacja pobiera desired/reported i aktualną wersję.
@@ -2031,7 +2044,7 @@ Telemetry: PUBLISH OK
 
 Timeout nie oznacza automatycznie utraty desired — urządzenie może być offline. Aplikacja powinna rozróżniać `pending/offline`, `rejected` i `broker unavailable`.
 
-## 20.3. Uruchomienie trybu serwisowego
+## 20.4. Uruchomienie trybu serwisowego
 
 1. Sprawdzić rolę operatora.
 2. Wybrać ograniczony czas.
@@ -2042,7 +2055,7 @@ Timeout nie oznacza automatycznie utraty desired — urządzenie może być offl
 7. Zakończyć ręcznie albo poczekać na auto-expiry.
 8. Potwierdzić powrót do normalnej częstotliwości.
 
-## 20.4. Publikacja firmware
+## 20.5. Publikacja firmware
 
 1. Zbudować finalny Release.
 2. Sprawdzić rozmiar względem slotu.
@@ -2056,7 +2069,7 @@ Timeout nie oznacza automatycznie utraty desired — urządzenie może być offl
 10. Monitorować download, stage, reboot, trial i health.
 11. Dopiero po sukcesie canary zwiększyć zakres wdrożenia.
 
-## 20.5. Odzyskiwanie nieudanego OTA
+## 20.6. Odzyskiwanie nieudanego OTA
 
 - Jeśli download nie rozpoczął się — sprawdzić URL, IAM/S3, czas i DNS.
 - Jeśli hash nie pasuje — nie ponawiać tego samego artefaktu bez zbadania pakietu.
@@ -2065,7 +2078,7 @@ Timeout nie oznacza automatycznie utraty desired — urządzenie może być offl
 - Jeśli oba sloty są niepoprawne — użyć kontrolowanej procedury serwisowej przez ST-LINK zgodnie z polityką RDP.
 - Zachować log bootloadera i AWS Job details.
 
-## 20.6. Unieważnienie certyfikatu urządzenia
+## 20.7. Unieważnienie certyfikatu urządzenia
 
 1. Zidentyfikować certyfikat przypięty do Thing.
 2. Zablokować urządzenie w warstwie aplikacji.
@@ -2075,7 +2088,7 @@ Timeout nie oznacza automatycznie utraty desired — urządzenie może być offl
 6. Jeśli urządzenie jest zaufane fizycznie, przeprowadzić kontrolowaną reprovisioning/rotację.
 7. Sprawdzić, czy przejęty certyfikat nie łączył się jako inny client ID — policy powinna to uniemożliwić.
 
-## 20.7. Incydent claim certificate
+## 20.8. Incydent claim certificate
 
 To zdarzenie o szerszym zakresie:
 
