@@ -66,8 +66,12 @@ describe('AuthService persistence', () => {
   it('allows production registration with a valid one-time administrator invitation', async () => {
     const previousNodeEnv = process.env.NODE_ENV;
     const previousRegistration = process.env.PUBLIC_REGISTRATION_ENABLED;
+    const previousAccessSecret = process.env.JWT_ACCESS_SECRET;
+    const previousRefreshSecret = process.env.JWT_REFRESH_SECRET;
     process.env.NODE_ENV = 'production';
     process.env.PUBLIC_REGISTRATION_ENABLED = 'false';
+    process.env.JWT_ACCESS_SECRET = 'test-access-secret';
+    process.env.JWT_REFRESH_SECRET = 'test-refresh-secret';
     try {
       const store = new MockDataStore();
       await store.ready();
@@ -116,6 +120,16 @@ describe('AuthService persistence', () => {
         delete process.env.PUBLIC_REGISTRATION_ENABLED;
       } else {
         process.env.PUBLIC_REGISTRATION_ENABLED = previousRegistration;
+      }
+      if (previousAccessSecret === undefined) {
+        delete process.env.JWT_ACCESS_SECRET;
+      } else {
+        process.env.JWT_ACCESS_SECRET = previousAccessSecret;
+      }
+      if (previousRefreshSecret === undefined) {
+        delete process.env.JWT_REFRESH_SECRET;
+      } else {
+        process.env.JWT_REFRESH_SECRET = previousRefreshSecret;
       }
     }
   });
