@@ -1,25 +1,27 @@
 import { expect, test, type Page } from '@playwright/test';
 
+// Browser UI tests use controlled API responses; the real backend and database are covered by the system test.
+
 const user = {
-  id: 'user-e2e',
+  id: 'user-ui-test',
   email: 'tester@example.invalid',
-  name: 'Tester E2E',
+  name: 'Tester UI',
   systemRole: 'SYSTEM_ADMIN',
   createdAt: '2026-08-26T10:00:00.000Z'
 };
 
 const device = {
-  id: 'device-e2e',
-  deviceId: 'stm32h753-e2e-001',
-  serialNumber: 'E2E-001',
-  name: 'Urządzenie E2E',
+  id: 'device-ui-test',
+  deviceId: 'stm32h753-ui-001',
+  serialNumber: 'UI-001',
+  name: 'Urządzenie UI',
   status: 'ACTIVE',
   connectionStatus: 'ONLINE',
   provisioningStatus: 'PROVISIONED',
   lastSeenAt: '2026-08-26T10:00:00.000Z',
   firmwareVersion: '12',
   configurationVersion: 3,
-  awsThingName: 'stm32h753-e2e-001',
+  awsThingName: 'stm32h753-ui-001',
   capabilities: null
 };
 
@@ -27,7 +29,7 @@ async function authenticateAndMockApi(page: Page) {
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/auth/refresh') {
-      await route.fulfill({ json: { accessToken: 'e2e-access-token', user } });
+      await route.fulfill({ json: { accessToken: 'ui-test-access-token', user } });
       return;
     }
     if (url.pathname === '/api/auth/me') {
@@ -45,11 +47,11 @@ async function authenticateAndMockApi(page: Page) {
     if (url.pathname === '/api/users/invitations') {
       await route.fulfill({
         json: {
-          id: 'invitation-e2e',
+          id: 'invitation-ui-test',
           name: 'Nowa osoba',
           email: 'new.user@example.invalid',
           expiresAt: '2026-08-27T10:00:00.000Z',
-          token: 'INV-e2e-token'
+          token: 'INV-ui-test-token'
         }
       });
       return;
@@ -58,7 +60,7 @@ async function authenticateAndMockApi(page: Page) {
       await route.fulfill({
         json: [
           {
-            id: 'telemetry-e2e',
+            id: 'telemetry-ui-test',
             deviceId: device.id,
             metric: 'temperature',
             value: 24.5,
@@ -76,9 +78,9 @@ async function authenticateAndMockApi(page: Page) {
             ? {
                 items: [
                   {
-                    id: 'dead-letter-e2e',
-                    topic: 'iot/v1/dev/devices/stm32h753-e2e-001/diagnostics',
-                    payload: { deviceId: 'stm32h753-e2e-001', message: 'test' },
+                    id: 'dead-letter-ui-test',
+                    topic: 'iot/v1/dev/devices/stm32h753-ui-001/diagnostics',
+                    payload: { deviceId: 'stm32h753-ui-001', message: 'test' },
                     receivedAt: '2026-08-26T10:00:00.000Z',
                     failedAt: '2026-08-26T10:01:00.000Z',
                     attempts: 3,
@@ -131,7 +133,7 @@ test('authenticated navigation supports keyboard focus and both themes', async (
   await page.goto('/devices');
 
   await expect(page.getByRole('heading', { name: 'Urządzenia floty' })).toBeVisible();
-  await expect(page.getByText('Urządzenie E2E')).toBeVisible();
+  await expect(page.getByText('Urządzenie UI')).toBeVisible();
 
   await page.keyboard.press('Tab');
   const skipLink = page.getByRole('link', { name: 'Przejdź do treści' });
@@ -165,7 +167,7 @@ test('device catalog remains usable without horizontal page overflow on mobile',
   await authenticateAndMockApi(page);
   await page.goto('/devices');
 
-  await expect(page.getByText('Urządzenie E2E')).toBeVisible();
+  await expect(page.getByText('Urządzenie UI')).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   );
@@ -193,7 +195,7 @@ test('administrator can create a one-time user invitation', async ({ page }) => 
 
   await expect(page.getByText('Link dla new.user@example.invalid')).toBeVisible();
   await expect(page.getByLabel('Link zaproszenia')).toHaveValue(
-    /\/register\?invite=INV-e2e-token$/
+    /\/register\?invite=INV-ui-test-token$/
   );
 });
 

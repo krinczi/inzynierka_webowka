@@ -25,7 +25,7 @@ Bieżąca konfiguracja jest synchronizowana przez nazwany AWS IoT Device Shadow 
 
 Operacje serwisowe wykorzystują AWS IoT Jobs. Urządzenie pobiera artefakt przez HTTPS, weryfikuje rozmiar i SHA-256, a dla firmware także podpis ECDSA P-256 i metadane obrazu. Dedykowany bootloader obsługuje instalację obrazu z wykorzystaniem dwóch slotów, dziennika operacji, mechanizmu trial boot, potwierdzenia zdrowego startu, anti-rollback i automatycznego rollbacku. Aplikacja nie posiada prywatnego klucza podpisującego; przyjmuje wyłącznie wcześniej podpisane pakiety.
 
-Wyniki testów potwierdzają działanie pełnej ścieżki: provisioning, TLS, MQTT, Device Shadow, utrzymanie konfiguracji po restarcie, telemetrię i zdarzenia, przerwanie i przywrócenie sieci, pobieranie pliku do Flash oraz podpisaną aktualizację OTA zakończoną stanem `HEALTHY/image_confirmed`. Warstwa aplikacyjna jest objęta testami jednostkowymi, integracyjnymi, E2E, dostępności i izolowanym testem systemowym. Firmware został przeniesiony na Mbed TLS 3.6.7 i FreeRTOS 11.3.0. Pozostałe ryzyka dotyczą przede wszystkim ochrony fizycznej i procesu produkcyjnego: option bytes, bezpiecznego przechowywania i rotacji kluczy, testów power-cut oraz operacyjnego monitorowania większej floty.
+Wyniki testów potwierdzają działanie pełnej ścieżki: provisioning, TLS, MQTT, Device Shadow, utrzymanie konfiguracji po restarcie, telemetrię i zdarzenia, przerwanie i przywrócenie sieci, pobieranie pliku do Flash oraz podpisaną aktualizację OTA zakończoną stanem `HEALTHY/image_confirmed`. Warstwa aplikacyjna jest objęta testami jednostkowymi i integracyjnymi, testami przeglądarkowymi UI z mockowanym API, testami dostępności oraz izolowanym testem systemowym z rzeczywistym backendem i bazą danych. Firmware został przeniesiony na Mbed TLS 3.6.7 i FreeRTOS 11.3.0. Pozostałe ryzyka dotyczą przede wszystkim ochrony fizycznej i procesu produkcyjnego: option bytes, bezpiecznego przechowywania i rotacji kluczy, testów power-cut oraz operacyjnego monitorowania większej floty.
 
 **Słowa kluczowe:** STM32H753, IoT, AWS IoT Core, MQTT, TLS, Fleet Provisioning, Device Shadow, AWS IoT Jobs, OTA, bootloader, ECDSA, anti-rollback, FreeRTOS, LwIP.
 
@@ -37,7 +37,7 @@ The device communicates over Ethernet using TLS with mutual X.509 authentication
 
 Configuration state is synchronized through the named `config` Device Shadow. MQTT topics remain responsible for telemetry, alerts, diagnostics and short-lived commands. Service operations are orchestrated with AWS IoT Jobs. Downloaded artifacts are transferred over verified HTTPS and checked for size and SHA-256 integrity. Firmware packages additionally contain signed metadata; the bootloader validates ECDSA P-256 signatures, installs the image through a resumable dual-slot process, enforces a monotonic version floor and rolls back after repeated unconfirmed boots.
 
-Integration tests confirmed the complete provisioning, communication, configuration and OTA paths, including recovery after link loss and a successful version 5 update reaching `HEALTHY/image_confirmed`. The application is covered by unit, integration, browser E2E, accessibility and isolated system tests. The firmware now uses Mbed TLS 3.6.7 and FreeRTOS 11.3.0. Remaining production work concerns physical readout protection, secure key custody and rotation, systematic power-failure testing, fleet-scale monitoring and operational governance rather than missing core management functions.
+Integration tests confirmed the complete provisioning, communication, configuration and OTA paths, including recovery after link loss and a successful version 5 update reaching `HEALTHY/image_confirmed`. The application is covered by unit and integration tests, browser UI tests with mocked API responses, accessibility checks and an isolated system test using the real backend and database. The firmware now uses Mbed TLS 3.6.7 and FreeRTOS 11.3.0. Remaining production work concerns physical readout protection, secure key custody and rotation, systematic power-failure testing, fleet-scale monitoring and operational governance rather than missing core management functions.
 
 **Keywords:** STM32H753, IoT, AWS IoT Core, MQTT, TLS, Fleet Provisioning, Device Shadow, AWS IoT Jobs, OTA, bootloader, ECDSA, anti-rollback.
 
@@ -1258,7 +1258,7 @@ Dual-slot zapewnia atomowość, lecz nie jest pełnym wear levelingiem. Ogranicz
 - Socket.IO;
 - AWS SDK dla operacji control plane;
 - Argon2, JWT i cookies dla sesji.
-- Playwright i axe-core dla testów E2E oraz WCAG;
+- Playwright i axe-core dla testów przeglądarkowych UI z mockowanym API oraz automatycznej kontroli dostępności;
 - Docker Compose i Nginx jako profil wdrożenia produkcyjnego;
 - wersjonowane migracje Prisma, backup i polityka retencji.
 
@@ -1743,28 +1743,28 @@ Budget powiadamia, ale nie zatrzymuje automatycznie usług.
 | T-22 | API permissions             | viewer próbuje OTA                      | 403                                     |                                    Testy API |
 | T-23 | Idempotencja Jobs           | powtórz callback/refresh                | brak duplikatu awsJobId                 |                                    Testy API |
 | T-24 | Trwały ingest workera       | API niedostępne, potem powrót           | kolejka zostaje opróżniona bez utraty   |                            Testy jednostkowe |
-| T-25 | Dead-letter                 | trwałe 4xx lub limit retry              | rekord widoczny i możliwy do ponowienia |                              Testy API i E2E |
+| T-25 | Dead-letter                 | trwałe 4xx lub limit retry              | rekord widoczny i możliwy do ponowienia |                       Testy API i UI Playwright |
 | T-26 | Timeout obecności           | brak heartbeat/telemetrii               | niezależne przejście do OFFLINE         |                                    Testy API |
-| T-27 | Sesje równoległe            | dwie przeglądarki, expiry jednej        | druga sesja pozostaje aktywna           |                                     Test E2E |
-| T-28 | Responsywność i WCAG        | 390×844, jasny/ciemny, axe-core         | brak overflow i naruszeń WCAG AA        |                                    Testy E2E |
+| T-27 | Sesje równoległe            | dwa konteksty przeglądarki i mockowane API | UI bezpiecznie reaguje na expiry jednej sesji; backend sprawdzają testy AuthService | Test UI i testy AuthService |
+| T-28 | Responsywność i WCAG        | 390×844, jasny/ciemny, axe-core         | brak overflow i naruszeń WCAG AA        |                              Testy UI Playwright |
 | T-29 | Pełny test systemowy        | emulator → MQTT → worker → API → DB     | dane dostępne po autoryzowanym REST     |                                Zweryfikowane |
 
 ## 18.3. Wyniki testów aplikacji
 
 Bieżący zestaw po aktualizacji z 28 sierpnia 2026 r.:
 
-- 24 pliki testów jednostkowych/integracyjnych;
-- 139/139 testów Vitest zaliczonych;
-- 10/10 scenariuszy Playwright E2E zaliczonych;
+- 25 plików testów jednostkowych/integracyjnych;
+- 146/146 testów Vitest zaliczonych;
+- 13/13 scenariuszy przeglądarkowych Playwright z mockowanym API zaliczonych;
 - audyt axe-core obejmujący WCAG 2 A/AA, 2.1 A/AA i 2.2 A/AA zakończony bez naruszeń dla głównych widoków;
 - test mobilny 390×844 dla wszystkich głównych tras, jasnego i ciemnego motywu oraz kontroli poziomego overflow;
 - typecheck API, worker i Vue zakończony poprawnie;
 - ESLint i Prettier zakończone poprawnie;
 - pełny build API, workera i frontendu zakończony poprawnie;
 - izolowany test systemowy Docker zakończony wynikiem `SYSTEM TEST PASSED`;
-- GitHub Actions dla commita zawierającego E2E zakończony statusem `success`.
+- GitHub Actions obejmujące testy UI Playwright zakończone statusem `success`.
 
-Test systemowy tworzy własny PostgreSQL, lokalny broker MQTT, migracje, API, worker i emulator urządzenia. Publikuje status i telemetrię przez wersjonowany kontrakt topiców, a następnie wykonuje autoryzowany odczyt z API i potwierdza zapis w PostgreSQL. Testy przeglądarkowe obejmują między innymi brak danych demonstracyjnych na ekranie logowania, nawigację klawiaturą, lazy loading wykresu, sesje równoległe, awarię AWS z retry, mobilną responsywność i obsługę DLQ. Dodatkowo wykonano test lokalny UI i API z fizycznym STM, bez automatycznego logowania do konsoli AWS.
+Test systemowy tworzy własny PostgreSQL, lokalny broker MQTT, migracje, API, worker i emulator urządzenia. Publikuje status i telemetrię przez wersjonowany kontrakt topiców, a następnie wykonuje autoryzowany odczyt z API i potwierdza zapis w PostgreSQL. Testy przeglądarkowe korzystają z kontrolowanych odpowiedzi API i obejmują między innymi brak danych demonstracyjnych na ekranie logowania, nawigację klawiaturą, lazy loading wykresu, reakcję UI na wygaśnięcie sesji, awarię AWS z retry, mobilną responsywność i obsługę DLQ. Dodatkowo wykonano test lokalny UI i API z fizycznym STM, bez automatycznego logowania do konsoli AWS.
 
 ## 18.4. Build firmware
 
@@ -2123,7 +2123,7 @@ Rozwiązanie spełnia praktyczny zakres pracy:
 - trwały bufor worker → API i administracyjny dead-letter;
 - wersjonowane migracje, backup/restore i retencja;
 - wielosesyjne uwierzytelnianie z rotacją refresh tokenu;
-- responsywny frontend, WCAG AA i automatyczne E2E;
+- responsywny frontend, WCAG AA i automatyczne testy UI Playwright;
 - CI oraz izolowany test systemowy całego lokalnego łańcucha.
 
 Jako praca inżynierska projekt jest rozbudowany ponad typowy minimalny zakres, ponieważ obejmuje zarówno embedded, chmurę, backend, frontend, bezpieczeństwo, odporność i aktualizacje.

@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type BrowserContext, type Page, type Route } from '@playwright/test';
 
+// Browser UI tests use controlled API responses; the real backend and database are covered by the system test.
+
 const baseUser = {
   id: 'user-accessibility',
   email: 'audyt@example.invalid',
@@ -340,7 +342,7 @@ test('a prolonged AWS outage is explained and can be retried without losing the 
   await expect(page.getByText('AWS IoT jest chwilowo niedostępny')).toHaveCount(0);
 });
 
-test('two browser sessions stay independent and one expired session is recovered safely', async ({
+test('two browser contexts show independent UI state when one mocked session expires', async ({
   browser
 }) => {
   const firstContext = await browser.newContext();
