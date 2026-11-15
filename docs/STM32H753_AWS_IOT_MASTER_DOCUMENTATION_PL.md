@@ -1717,37 +1717,37 @@ Budget powiadamia, ale nie zatrzymuje automatycznie usług.
 
 ## 18.2. Macierz testów funkcjonalnych
 
-| ID   | Test                        | Procedura skrócona                      | Oczekiwany wynik                        |                                         Stan |
-| ---- | --------------------------- | --------------------------------------- | --------------------------------------- | -------------------------------------------: |
-| T-01 | Start lokalny bez Ethernetu | uruchom bez linku                       | usługi lokalne działają, TLS odroczony  |                                Zweryfikowane |
-| T-02 | DHCP i TLS                  | podłącz link                            | adres DHCP, DNS, TLS verify OK          |                                Zweryfikowane |
-| T-03 | MQTT                        | poczekaj na CONNECT/SUBACK              | status/telemetry i subskrypcje          |                                Zweryfikowane |
-| T-04 | Reconnect Ethernet          | odłącz i podłącz kabel                  | sesja wraca bez resetu ręcznego         |                                Zweryfikowane |
-| T-05 | Automatyczny provisioning   | czysty credential store + UID allowlist | certyfikat unikalny i stan PROVISIONED  |                                Zweryfikowane |
-| T-06 | Odrzucony UID               | UID nieobecny/disabled                  | hook odrzuca RegisterThing              |       Do powtórzenia w izolowanym środowisku |
-| T-07 | Shadow desired              | zmień konfigurację w UI                 | STM stosuje i publikuje reported        |                                Zweryfikowane |
-| T-08 | Konfiguracja po restarcie   | restart po applied                      | wersja i wartości zachowane             |                                Zweryfikowane |
-| T-09 | Konfiguracja offline        | ustaw desired przy offline              | zastosowana po reconnect                |                                Zweryfikowane |
-| T-10 | Telemetria                  | obserwuj UI/ingest                      | świeży pomiar ADC z validity            |                                Zweryfikowane |
-| T-11 | Alarm i PUBACK              | wygeneruj zdarzenie                     | backend odbiera; journal potwierdzony   |                  Zweryfikowane funkcjonalnie |
-| T-12 | Tryb interakcji             | start na ograniczony czas               | krótszy interwał, auto-expiry           |                                Zweryfikowane |
-| T-13 | Job validate-only           | utwórz dokument bez download            | SUCCEEDED/validated                     |                                Zweryfikowane |
-| T-14 | Pobranie 21 B               | Job z S3 URL i SHA                      | STAGED, hash verified                   |                                Zweryfikowane |
-| T-15 | Długi URL                   | presigned URL >1024                     | downloader akceptuje do 2048            |                                Zweryfikowane |
-| T-16 | Błędny SHA                  | zmień oczekiwany hash                   | FAILED/hash mismatch                    |                       Wymagane jako regresja |
-| T-17 | Restart po stagingu         | restart/power cycle                     | READY i rozmiar pozostają               |                                Zweryfikowane |
-| T-18 | OTA podpisane               | Job z poprawnym OTA3                    | trial, healthy, SUCCEEDED               |                                Zweryfikowane |
-| T-19 | Błędny podpis               | uszkodź podpis                          | brak instalacji, FAILED                 |        Wymagane jako regresja bezpieczeństwa |
-| T-20 | Anti-rollback               | wyślij niższą wersję                    | odrzucenie przed instalacją             |   Zaimplementowane; wymaga kampanii testowej |
-| T-21 | Rollback                    | obraz bez health confirm                | po 3 startach powrót                    | Zaimplementowane; narzędzie testowe istnieje |
-| T-22 | API permissions             | viewer próbuje OTA                      | 403                                     |                                    Testy API |
-| T-23 | Idempotencja Jobs           | powtórz callback/refresh                | brak duplikatu awsJobId                 |                                    Testy API |
-| T-24 | Trwały ingest workera       | API niedostępne, potem powrót           | kolejka zostaje opróżniona bez utraty   |                            Testy jednostkowe |
-| T-25 | Dead-letter                 | trwałe 4xx lub limit retry              | rekord widoczny i możliwy do ponowienia |                       Testy API i UI Playwright |
-| T-26 | Timeout obecności           | brak heartbeat/telemetrii               | niezależne przejście do OFFLINE         |                                    Testy API |
-| T-27 | Sesje równoległe            | dwa konteksty przeglądarki i mockowane API | UI bezpiecznie reaguje na expiry jednej sesji; backend sprawdzają testy AuthService | Test UI i testy AuthService |
-| T-28 | Responsywność i WCAG        | 390×844, jasny/ciemny, axe-core         | brak overflow i naruszeń WCAG AA        |                              Testy UI Playwright |
-| T-29 | Pełny test systemowy        | emulator → MQTT → worker → API → DB     | dane dostępne po autoryzowanym REST     |                                Zweryfikowane |
+| ID   | Test                        | Procedura skrócona                         | Oczekiwany wynik                                                                    |                                         Stan |
+| ---- | --------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------- | -------------------------------------------: |
+| T-01 | Start lokalny bez Ethernetu | uruchom bez linku                          | usługi lokalne działają, TLS odroczony                                              |                                Zweryfikowane |
+| T-02 | DHCP i TLS                  | podłącz link                               | adres DHCP, DNS, TLS verify OK                                                      |                                Zweryfikowane |
+| T-03 | MQTT                        | poczekaj na CONNECT/SUBACK                 | status/telemetry i subskrypcje                                                      |                                Zweryfikowane |
+| T-04 | Reconnect Ethernet          | odłącz i podłącz kabel                     | sesja wraca bez resetu ręcznego                                                     |                                Zweryfikowane |
+| T-05 | Automatyczny provisioning   | czysty credential store + UID allowlist    | certyfikat unikalny i stan PROVISIONED                                              |                                Zweryfikowane |
+| T-06 | Odrzucony UID               | UID nieobecny/disabled                     | hook odrzuca RegisterThing                                                          |       Do powtórzenia w izolowanym środowisku |
+| T-07 | Shadow desired              | zmień konfigurację w UI                    | STM stosuje i publikuje reported                                                    |                                Zweryfikowane |
+| T-08 | Konfiguracja po restarcie   | restart po applied                         | wersja i wartości zachowane                                                         |                                Zweryfikowane |
+| T-09 | Konfiguracja offline        | ustaw desired przy offline                 | zastosowana po reconnect                                                            |                                Zweryfikowane |
+| T-10 | Telemetria                  | obserwuj UI/ingest                         | świeży pomiar ADC z validity                                                        |                                Zweryfikowane |
+| T-11 | Alarm i PUBACK              | wygeneruj zdarzenie                        | backend odbiera; journal potwierdzony                                               |                  Zweryfikowane funkcjonalnie |
+| T-12 | Tryb interakcji             | start na ograniczony czas                  | krótszy interwał, auto-expiry                                                       |                                Zweryfikowane |
+| T-13 | Job validate-only           | utwórz dokument bez download               | SUCCEEDED/validated                                                                 |                                Zweryfikowane |
+| T-14 | Pobranie 21 B               | Job z S3 URL i SHA                         | STAGED, hash verified                                                               |                                Zweryfikowane |
+| T-15 | Długi URL                   | presigned URL >1024                        | downloader akceptuje do 2048                                                        |                                Zweryfikowane |
+| T-16 | Błędny SHA                  | zmień oczekiwany hash                      | FAILED/hash mismatch                                                                |                       Wymagane jako regresja |
+| T-17 | Restart po stagingu         | restart/power cycle                        | READY i rozmiar pozostają                                                           |                                Zweryfikowane |
+| T-18 | OTA podpisane               | Job z poprawnym OTA3                       | trial, healthy, SUCCEEDED                                                           |                                Zweryfikowane |
+| T-19 | Błędny podpis               | uszkodź podpis                             | brak instalacji, FAILED                                                             |        Wymagane jako regresja bezpieczeństwa |
+| T-20 | Anti-rollback               | wyślij niższą wersję                       | odrzucenie przed instalacją                                                         |   Zaimplementowane; wymaga kampanii testowej |
+| T-21 | Rollback                    | obraz bez health confirm                   | po 3 startach powrót                                                                | Zaimplementowane; narzędzie testowe istnieje |
+| T-22 | API permissions             | viewer próbuje OTA                         | 403                                                                                 |                                    Testy API |
+| T-23 | Idempotencja Jobs           | powtórz callback/refresh                   | brak duplikatu awsJobId                                                             |                                    Testy API |
+| T-24 | Trwały ingest workera       | API niedostępne, potem powrót              | kolejka zostaje opróżniona bez utraty                                               |                            Testy jednostkowe |
+| T-25 | Dead-letter                 | trwałe 4xx lub limit retry                 | rekord widoczny i możliwy do ponowienia                                             |                    Testy API i UI Playwright |
+| T-26 | Timeout obecności           | brak heartbeat/telemetrii                  | niezależne przejście do OFFLINE                                                     |                                    Testy API |
+| T-27 | Sesje równoległe            | dwa konteksty przeglądarki i mockowane API | UI bezpiecznie reaguje na expiry jednej sesji; backend sprawdzają testy AuthService |                  Test UI i testy AuthService |
+| T-28 | Responsywność i WCAG        | 390×844, jasny/ciemny, axe-core            | brak overflow i naruszeń WCAG AA                                                    |                          Testy UI Playwright |
+| T-29 | Pełny test systemowy        | emulator → MQTT → worker → API → DB        | dane dostępne po autoryzowanym REST                                                 |                                Zweryfikowane |
 
 ## 18.3. Wyniki testów aplikacji
 
