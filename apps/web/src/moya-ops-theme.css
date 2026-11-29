@@ -1,0 +1,2842 @@
+/*
+ * MOYA Ops
+ * Calm visual layer for the operator application. It intentionally changes
+ * presentation only: existing templates, states and interactions stay intact.
+ */
+
+:root[data-ui-theme='moya-ops'] {
+  color-scheme: light;
+  --canvas: #f3efe5;
+  --canvas-deep: #e8e2d5;
+  --panel: #fbf8f1;
+  --panel-soft: #f5f0e6;
+  --panel-tint: #ecefe6;
+  --panel-solid: #fffdf8;
+  --border: #d8d1c3;
+  --border-strong: #bdb5a6;
+  --text: #20261f;
+  --text-soft: #41483d;
+  --text-muted: #5f675b;
+  --navy: #2f3a2c;
+  --navy-soft: #3b4937;
+  --teal: #53634b;
+  --teal-bright: #718169;
+  --blue: #526b7a;
+  --amber: #98682f;
+  --red: #a44d48;
+  --green: #4e694b;
+  --sidebar: #2f3a2c;
+  --sidebar-text: #dce2d6;
+  --sidebar-active: rgba(255, 253, 248, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.55);
+  --glass-shadow: none;
+  --shadow-xs: 0 1px 2px rgba(37, 45, 34, 0.05);
+  --shadow-sm: 0 4px 16px rgba(37, 45, 34, 0.055);
+  --shadow: 0 10px 30px rgba(37, 45, 34, 0.08);
+  --focus-ring: 0 0 0 3px rgba(83, 99, 75, 0.2);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #1b1f1a;
+  --canvas-deep: #151914;
+  --panel: #242a22;
+  --panel-soft: #2b3129;
+  --panel-tint: #30382d;
+  --panel-solid: #272d25;
+  --border: #3c4438;
+  --border-strong: #505a4b;
+  --text: #f0eee6;
+  --text-soft: #d2d6cb;
+  --text-muted: #a2aa9c;
+  --navy: #151914;
+  --navy-soft: #242b21;
+  --teal: #a5b49b;
+  --teal-bright: #bdc9b5;
+  --blue: #9ab0bc;
+  --amber: #d5aa72;
+  --red: #df8d87;
+  --green: #a8bba0;
+  --sidebar: #151914;
+  --sidebar-text: #cbd2c4;
+  --sidebar-active: rgba(240, 238, 230, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.04);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.18);
+  --shadow-sm: 0 5px 18px rgba(0, 0, 0, 0.2);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.28);
+  --focus-ring: 0 0 0 3px rgba(165, 180, 155, 0.2);
+}
+
+:root[data-ui-theme='moya-ops'] body {
+  background: var(--canvas);
+  color: var(--text);
+  font-family:
+    Inter,
+    ui-sans-serif,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+}
+
+:root[data-ui-theme='moya-ops'] body::before,
+:root[data-ui-theme='moya-ops'] body::after {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .app-shell,
+:root[data-ui-theme='moya-ops'] .content {
+  background: var(--canvas);
+}
+
+:root[data-ui-theme='moya-ops'] .app-shell {
+  grid-template-columns: 236px minmax(0, 1fr);
+  background: linear-gradient(
+    to right,
+    var(--sidebar) 0,
+    var(--sidebar) 236px,
+    var(--canvas) 236px,
+    var(--canvas) 100%
+  );
+}
+
+:root[data-ui-theme='moya-ops'] .sidebar {
+  gap: 20px;
+  padding: 26px 14px 20px;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  background: var(--sidebar);
+  box-shadow: none;
+  color: #f6f2e8;
+}
+
+:root[data-ui-theme='moya-ops'] .brand {
+  min-height: 58px;
+  padding: 0 8px 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  color: #f6f2e8;
+}
+
+:root[data-ui-theme='moya-ops'] .brand-mark {
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+  color: #f6f2e8;
+}
+
+:root[data-ui-theme='moya-ops'] .brand-copy strong {
+  color: #fffdf8;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.94rem;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0.015em;
+}
+
+:root[data-ui-theme='moya-ops'] .brand-copy small {
+  color: rgba(238, 241, 232, 0.66);
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list {
+  gap: 3px;
+  align-content: start;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list::before {
+  content: 'Nawigacja';
+  margin: 2px 11px 7px;
+  color: rgba(238, 241, 232, 0.48);
+  font-size: 0.6rem;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list a {
+  min-height: 42px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--sidebar-text);
+  font-size: 0.88rem;
+  font-weight: 600;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list a:hover {
+  border-color: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: none;
+  color: #fffdf8;
+  transform: none;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list a.router-link-active {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: #f0eee5;
+  box-shadow: none;
+  color: #273124;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list a i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  color: inherit;
+  opacity: 0.86;
+  transition: background-color 140ms ease;
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list a:hover i {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+:root[data-ui-theme='moya-ops'] .nav-list a.router-link-active i {
+  background: rgba(47, 58, 44, 0.1);
+  opacity: 1;
+}
+
+:root[data-ui-theme='moya-ops'] .sidebar-status {
+  margin-top: auto;
+  padding: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .sidebar-status-icon {
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #dfe7d8;
+}
+
+:root[data-ui-theme='moya-ops'] .sidebar-status strong {
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .sidebar-status small {
+  color: rgba(238, 241, 232, 0.62);
+}
+
+:root[data-ui-theme='moya-ops'] .topbar {
+  min-height: 68px;
+  margin-bottom: 26px;
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--canvas) 92%, transparent);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .topbar h1 {
+  color: var(--text);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+:root[data-ui-theme='moya-ops'] .eyebrow,
+:root[data-ui-theme='moya-ops'] .panel-kicker {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+:root[data-ui-theme='moya-ops'] .user-chip {
+  border-color: var(--border);
+  border-radius: 999px;
+  background: var(--panel-solid);
+  box-shadow: none;
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .icon-button {
+  border-color: var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel-solid) 88%, transparent);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.primary-button, .secondary-button, .danger-button) {
+  position: relative;
+  min-height: 40px !important;
+  padding: 8px 16px !important;
+  border-radius: 999px !important;
+  font-size: 0.76rem;
+  font-weight: 720;
+  line-height: 1.2;
+  letter-spacing: 0.005em;
+  box-shadow: none !important;
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease,
+    box-shadow 150ms ease,
+    color 150ms ease;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.primary-button, .secondary-button, .danger-button)
+  > i:not(.pi-spin) {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.primary-button, .secondary-button, .danger-button)
+  > i.pi-spin {
+  width: 14px;
+  height: 14px;
+  margin-right: 1px;
+  font-size: 0.78rem;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.primary-button, .secondary-button, .danger-button).compact-button {
+  min-height: 32px !important;
+  padding: 6px 12px !important;
+  font-size: 0.7rem;
+}
+
+:root[data-ui-theme='moya-ops'] .secondary-button {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--panel-solid) 92%, transparent);
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .topbar-actions {
+  gap: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .topbar .icon-button {
+  width: 38px;
+  min-width: 38px;
+  height: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 999px;
+}
+
+:root[data-ui-theme='moya-ops'] .topbar .user-chip {
+  min-height: 38px;
+  padding-inline: 12px;
+  border-radius: 999px;
+}
+
+:root[data-ui-theme='moya-ops'] .icon-button:hover:not(:disabled),
+:root[data-ui-theme='moya-ops'] .secondary-button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--panel-tint);
+  box-shadow: 0 5px 14px rgba(37, 45, 34, 0.08);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+:root[data-ui-theme='moya-ops'] .primary-button,
+:root[data-ui-theme='moya-ops'] .p-button:not(.p-button-text):not(.p-button-outlined) {
+  border: 1px solid var(--navy);
+  border-radius: 999px;
+  background: linear-gradient(145deg, var(--navy-soft), var(--navy));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 7px 16px rgba(37, 45, 34, 0.14) !important;
+  color: #fffdf8;
+}
+
+:root[data-ui-theme='moya-ops'] .primary-button:hover:not(:disabled),
+:root[data-ui-theme='moya-ops'] .p-button:not(.p-button-text):not(.p-button-outlined):hover {
+  border-color: var(--navy-soft);
+  background: linear-gradient(145deg, var(--teal), var(--navy));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 10px 22px rgba(37, 45, 34, 0.18) !important;
+  transform: translateY(-1px);
+}
+
+:root[data-ui-theme='moya-ops'] .danger-button,
+:root[data-ui-theme='moya-ops'] .secondary-button.is-danger {
+  border-color: color-mix(in srgb, var(--red) 32%, var(--border));
+  background: color-mix(in srgb, var(--red) 7%, var(--panel-solid));
+  color: var(--red);
+}
+
+:root[data-ui-theme='moya-ops'] .danger-button:hover:not(:disabled),
+:root[data-ui-theme='moya-ops'] .secondary-button.is-danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--red) 52%, var(--border));
+  background: color-mix(in srgb, var(--red) 12%, var(--panel-solid));
+  color: var(--red);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.primary-button, .secondary-button, .danger-button):active:not(:disabled) {
+  box-shadow: none !important;
+  transform: translateY(0);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.primary-button, .secondary-button, .danger-button):disabled {
+  box-shadow: none !important;
+  filter: saturate(0.55);
+}
+
+:root[data-ui-theme='moya-ops'] :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+:root[data-ui-theme='moya-ops'] .connection-banner {
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] :is(.panel, .table-panel, .form-card, .content-card, .detail-card) {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.panel, .table-panel, .form-card, .content-card, .detail-card)::before,
+:root[data-ui-theme='moya-ops']
+  :is(.panel, .table-panel, .form-card, .content-card, .detail-card)::after {
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .panel-header {
+  border-bottom-color: var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .panel-header h2,
+:root[data-ui-theme='moya-ops'] .panel-header h3 {
+  color: var(--text);
+  letter-spacing: -0.015em;
+}
+
+:root[data-ui-theme='moya-ops'] :is(input, textarea, select, .p-inputtext, .p-select) {
+  border-color: var(--border);
+  border-radius: 6px;
+  background: var(--panel-solid);
+  box-shadow: none;
+  color: var(--text);
+}
+
+:root[data-ui-theme='moya-ops'] :is(input, textarea, select, .p-inputtext, .p-select):hover {
+  border-color: var(--border-strong);
+}
+
+:root[data-ui-theme='moya-ops'] :is(input, textarea)::placeholder {
+  color: color-mix(in srgb, var(--text-muted) 78%, transparent);
+  opacity: 1;
+}
+
+:root[data-ui-theme='moya-ops'] :is(input, textarea, select):disabled {
+  border-color: var(--border);
+  background: var(--panel-soft);
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+:root[data-ui-theme='moya-ops'] :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .device-search,
+    .device-select-filter,
+    .telemetry-input-wrap,
+    .events-input-wrap,
+    .diagnostics-input-wrap,
+    .configuration-input-wrap,
+    .configuration-device-select,
+    .provisioning-input-wrap,
+    .jobs-input-wrap,
+    .jobs-search,
+    .firmware-device-picker
+  ) {
+  border-radius: 6px;
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .device-search,
+    .device-select-filter,
+    .telemetry-input-wrap,
+    .events-input-wrap,
+    .diagnostics-input-wrap,
+    .configuration-input-wrap,
+    .configuration-device-select,
+    .provisioning-input-wrap,
+    .jobs-input-wrap,
+    .jobs-search,
+    .firmware-device-picker
+  ):focus-within {
+  border-color: var(--teal);
+  box-shadow: var(--focus-ring);
+}
+
+:root[data-ui-theme='moya-ops'] .configuration-switch {
+  border-color: var(--border-strong);
+  background: var(--canvas-deep);
+  box-shadow: inset 0 1px 2px rgba(37, 45, 34, 0.08);
+}
+
+:root[data-ui-theme='moya-ops'] .configuration-switch-row > input:checked + .configuration-switch {
+  border-color: var(--teal);
+  background: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops'] .configuration-switch > span {
+  background: #fffdf8;
+  box-shadow: 0 1px 3px rgba(27, 34, 25, 0.24);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.configuration-metric-options input:checked + span, .interaction-choice button.is-selected) {
+  border-color: color-mix(in srgb, var(--teal) 52%, var(--border));
+  background: color-mix(in srgb, var(--teal) 9%, var(--panel-solid));
+  color: var(--text);
+}
+
+:root[data-ui-theme='moya-ops'] .data-table {
+  border-color: var(--border);
+  border-radius: 8px;
+  background: var(--panel-solid);
+}
+
+:root[data-ui-theme='moya-ops'] .data-table th {
+  border-bottom-color: var(--border-strong);
+  background: var(--panel-soft);
+  color: var(--text-soft);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+:root[data-ui-theme='moya-ops'] .data-table td {
+  border-bottom-color: var(--border);
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .data-table tbody tr:hover {
+  background: var(--panel-tint);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.status-badge, .job-status-chip, .provisioning-status-chip, .firmware-deploy-chip) {
+  border-radius: 999px;
+  box-shadow: none;
+  font-weight: 650;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .configuration-sync-badge,
+    .configuration-match-chip,
+    .diagnostics-result-chip,
+    .events-filter-count,
+    .events-result-count,
+    .telemetry-result-count,
+    .telemetry-table-count,
+    .provisioning-mode-chip,
+    .provisioning-history-count,
+    .jobs-pipeline-chip,
+    .firmware-trust-status,
+    .firmware-admin-chip
+  ) {
+  border-color: color-mix(in srgb, var(--teal) 34%, var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--teal) 7%, var(--panel-solid));
+  box-shadow: none;
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.telemetry-table, .configuration-comparison-table, .provisioning-token-table) {
+  overflow: hidden;
+  border-color: var(--border);
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .telemetry-table th,
+    .configuration-comparison-row.is-header,
+    .provisioning-token-row.is-header
+  ) {
+  background: var(--panel-soft);
+  color: var(--text-muted);
+}
+
+:root[data-ui-theme='moya-ops'] :is(code, pre, .mono, .device-id, .thing-name) {
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  ) {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: var(--sidebar);
+  box-shadow: var(--shadow-sm);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  :is(h2, .eyebrow) {
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview-copy,
+    .telemetry-overview-copy,
+    .events-overview-copy,
+    .diagnostics-overview-copy,
+    .configuration-overview-copy,
+    .provisioning-overview-copy,
+    .jobs-overview-copy,
+    .firmware-overview-copy
+  )
+  > p:not(.eyebrow) {
+  color: rgba(247, 244, 235, 0.76);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview-meta,
+    .telemetry-overview-meta,
+    .events-overview-meta,
+    .diagnostics-overview-meta,
+    .configuration-overview-meta,
+    .provisioning-overview-meta,
+    .jobs-overview-meta,
+    .firmware-overview-meta
+  ) {
+  color: rgba(247, 244, 235, 0.7);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview-meta,
+    .telemetry-overview-meta,
+    .events-overview-meta,
+    .diagnostics-overview-meta,
+    .configuration-overview-meta,
+    .provisioning-overview-meta,
+    .jobs-overview-meta,
+    .firmware-overview-meta
+  )
+  > span:not([class]) {
+  color: #d6ddd0;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-live-chip,
+    .telemetry-live-chip,
+    .events-monitor-chip,
+    .diagnostics-monitor-chip,
+    .configuration-shadow-chip,
+    .provisioning-fleet-chip,
+    .jobs-aws-chip,
+    .firmware-ota-chip
+  ) {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.07);
+  color: #fffdf8;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  ) {
+  background: transparent;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  > div {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.065);
+  color: #fffdf8;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  :is(span, small) {
+  color: rgba(247, 244, 235, 0.7);
+}
+
+:root[data-ui-theme='moya-ops']:not([data-theme='dark'])
+  :is(
+    .devices-overview-stats,
+    .telemetry-overview-stats,
+    .events-overview-stats,
+    .diagnostics-overview-stats,
+    .configuration-overview-stats,
+    .provisioning-overview-stats,
+    .jobs-overview-stats,
+    .firmware-overview-stats
+  )
+  :is(span, small) {
+  color: #525b4e;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  .primary-button {
+  border-color: #e7e1d3;
+  background: #e7e1d3;
+  color: #263124;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .devices-overview,
+    .telemetry-overview,
+    .events-overview,
+    .diagnostics-overview,
+    .configuration-overview,
+    .provisioning-overview,
+    .jobs-overview,
+    .firmware-overview
+  )
+  .primary-button:hover:not(:disabled) {
+  border-color: #fffdf8;
+  background: #fffdf8;
+  color: #1f281d;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command,
+:root[data-ui-theme='moya-ops'] .dashboard-hero {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: var(--sidebar);
+  box-shadow: var(--shadow-sm);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command::before,
+:root[data-ui-theme='moya-ops'] .dashboard-command::after,
+:root[data-ui-theme='moya-ops'] .dashboard-hero::before,
+:root[data-ui-theme='moya-ops'] .dashboard-hero::after {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command h2,
+:root[data-ui-theme='moya-ops'] .dashboard-hero h2 {
+  color: #f7f4eb;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-page {
+  gap: 20px;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command {
+  min-height: 320px;
+  gap: clamp(30px, 4vw, 56px);
+  padding: clamp(30px, 3.5vw, 46px);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command .eyebrow {
+  color: rgba(247, 244, 235, 0.66);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command-meta {
+  margin-bottom: 22px;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command .live-indicator {
+  border-color: rgba(255, 255, 255, 0.13);
+  background: rgba(255, 255, 255, 0.065);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-context {
+  color: rgba(247, 244, 235, 0.66);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-lead {
+  max-width: 640px;
+  margin-top: 16px;
+  color: rgba(247, 244, 235, 0.76);
+  font-size: 1rem;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-hero-actions {
+  margin-top: 24px;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command .primary-button {
+  border-color: #e7e1d3;
+  background: #e7e1d3;
+  color: #263124;
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-command .secondary-button {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .fleet-pulse-card {
+  gap: 18px;
+  padding: 20px;
+  border-color: rgba(255, 255, 255, 0.66);
+  border-radius: 8px;
+  background: rgba(245, 242, 233, 0.91);
+  color: #20261f;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-ui-theme='moya-ops'] .fleet-pulse-header > i {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .fleet-pulse-kicker,
+:root[data-ui-theme='moya-ops'] .fleet-pulse-footer {
+  color: #4c574a;
+}
+
+:root[data-ui-theme='moya-ops'] .fleet-ring {
+  width: 150px;
+  height: 150px;
+  background: conic-gradient(var(--green) var(--online-angle), rgba(73, 85, 70, 0.12) 0);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .fleet-ring-core {
+  width: 122px;
+  height: 122px;
+  border-color: rgba(73, 85, 70, 0.12);
+  background: var(--panel-solid);
+}
+
+:root[data-ui-theme='moya-ops'] .fleet-ring-core span {
+  color: var(--text-muted);
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark'] .fleet-pulse-card {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.065);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark']
+  :is(.fleet-pulse-kicker, .fleet-pulse-footer, .fleet-ring-core span) {
+  color: rgba(247, 244, 235, 0.66);
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark'] .fleet-ring-core {
+  border-color: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--sidebar) 88%, #000);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-kpi {
+  gap: 6px;
+  min-height: 148px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-kpi::before,
+:root[data-ui-theme='moya-ops'] .dashboard-kpi::after {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-kpi:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+  transform: none;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-kpi .dashboard-kpi-icon {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-kpi > strong {
+  font-size: 1.85rem;
+}
+
+:root[data-ui-theme='moya-ops'] :is(.dashboard-layout, .dashboard-layout-secondary) > .panel {
+  padding: 24px 26px;
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .dashboard-page .empty-state {
+  padding: 22px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.p-dialog, .p-popover, .p-menu, .p-select-overlay) {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow);
+}
+
+:root[data-ui-theme='moya-ops'] .p-dialog-mask {
+  background: rgba(30, 36, 28, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+:root[data-ui-theme='moya-ops'] .users-page {
+  gap: 20px;
+  max-width: 1580px;
+  margin-inline: auto;
+}
+
+:root[data-ui-theme='moya-ops'] .users-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 28px;
+  padding: clamp(28px, 3vw, 40px);
+  border-color: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: var(--sidebar);
+  box-shadow: var(--shadow-sm);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .users-hero :is(h2, .eyebrow) {
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .users-hero h2 {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.45rem, 3.5vw, 3.25rem);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.025em;
+}
+
+:root[data-ui-theme='moya-ops'] .users-hero .muted {
+  max-width: 760px;
+  margin-top: 14px;
+  color: rgba(247, 244, 235, 0.76);
+  font-size: 0.96rem;
+  line-height: 1.58;
+}
+
+:root[data-ui-theme='moya-ops'] .users-count {
+  display: grid;
+  place-items: center;
+  min-width: 84px;
+  min-height: 42px;
+  padding-inline: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.075);
+  color: #fffdf8;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.98rem;
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-panel {
+  gap: 18px;
+  padding: 24px 26px;
+  border-color: var(--border);
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-panel .panel-header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-panel .panel-header .muted {
+  margin-top: 6px;
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-form {
+  gap: 10px;
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-form :is(input, button) {
+  min-height: 44px;
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-form input {
+  border-radius: 6px;
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .users-invitation-result {
+  padding: 12px;
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .users-page > .panel:not(.users-hero, .users-invitation-panel) {
+  padding: 24px 26px;
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops']
+  .users-page
+  > .panel:not(.users-hero, .users-invitation-panel)
+  > .panel-header {
+  align-items: center;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .users-page .table-scroll {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-solid);
+}
+
+:root[data-ui-theme='moya-ops'] .users-table thead {
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .users-table th {
+  color: var(--text-soft);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+}
+
+:root[data-ui-theme='moya-ops'] .users-table td {
+  padding-block: 14px;
+}
+
+:root[data-ui-theme='moya-ops'] .users-table td:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+/* Device workspace -------------------------------------------------------
+ * The detail screen is the operator's workspace for a single STM32. Keep
+ * the existing controls intact, but give the summary and risk zones a clear
+ * hierarchy consistent with the fleet views.
+ */
+:root[data-ui-theme='moya-ops'] .content > .grid {
+  gap: 20px;
+  max-width: 1580px;
+  margin-inline: auto;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card {
+  gap: 22px;
+  padding: 28px 30px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: var(--sidebar);
+  box-shadow: var(--shadow-sm);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card > header {
+  align-items: center;
+  padding-bottom: 18px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card h2 {
+  margin-bottom: 7px;
+  color: #fffdf8;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.8rem, 2.7vw, 2.55rem);
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card .muted {
+  color: rgba(247, 244, 235, 0.68);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card .status-badge {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fffdf8;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card .summary-grid {
+  gap: 10px;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card .metric-card {
+  min-height: 112px;
+  padding: 16px;
+  border-color: rgba(255, 255, 255, 0.13);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.075);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .device-card .metric-card strong {
+  margin-top: 14px;
+  color: #fffdf8;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(1.55rem, 2vw, 2rem);
+  font-weight: 500;
+  line-height: 1;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid > .panel,
+:root[data-ui-theme='moya-ops'] .content > .grid > .two-column > .panel {
+  padding: 24px 26px;
+  border-radius: 8px;
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .panel-header {
+  margin-bottom: 18px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .panel-header h2 {
+  font-size: 1.08rem;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .empty-state {
+  padding: 22px 18px;
+  border-color: var(--border);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .manual-rollback-card {
+  padding: 18px;
+  border-color: color-mix(in srgb, var(--amber) 28%, var(--border));
+  border-left: 3px solid var(--amber);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--amber) 4%, var(--panel-soft));
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops']
+  .content
+  > .grid
+  .manual-rollback-card
+  .device-decommission-confirm
+  input {
+  accent-color: var(--amber);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .empty-access-state {
+  padding: 18px;
+  border-style: solid;
+  border-left: 3px solid var(--amber);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--amber) 4%, var(--panel-soft));
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .device-decommission-panel {
+  border-color: color-mix(in srgb, var(--red) 26%, var(--border));
+  border-top: 3px solid color-mix(in srgb, var(--red) 68%, var(--border));
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .device-decommission-identity > div,
+:root[data-ui-theme='moya-ops'] .content > .grid .device-factory-reset {
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .device-factory-reset {
+  padding: 18px;
+  border-left: 3px solid var(--amber);
+}
+
+:root[data-ui-theme='moya-ops'] .content > .grid .device-decommission-actions {
+  margin-top: 2px;
+}
+
+/* Operational signals ---------------------------------------------------- */
+:root[data-ui-theme='moya-ops']
+  :is(.events-priority-card, .diagnostics-level-card, .event-modern-card, .diagnostic-log-card) {
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.events-priority-card, .diagnostics-level-card) {
+  min-height: 112px;
+  padding: 15px;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .events-priority-card,
+    .diagnostics-level-card,
+    .event-modern-card,
+    .diagnostic-log-card
+  ):hover {
+  border-color: var(--border-strong);
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+  transform: none;
+}
+
+:root[data-ui-theme='moya-ops'] :is(.events-priority-icon, .diagnostics-level-icon) {
+  width: 38px;
+  height: 38px;
+  border: 1px solid color-mix(in srgb, currentColor 20%, var(--border));
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .severity-info {
+  --severity-color: var(--blue);
+  --severity-soft: color-mix(in srgb, var(--blue) 8%, var(--panel-solid));
+}
+
+:root[data-ui-theme='moya-ops'] .log-info {
+  --log-color: var(--blue);
+  --log-soft: color-mix(in srgb, var(--blue) 8%, var(--panel-solid));
+}
+
+:root[data-ui-theme='moya-ops'] .log-debug {
+  --log-color: #756b7a;
+  --log-soft: color-mix(in srgb, #756b7a 8%, var(--panel-solid));
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .events-filter-copy > span,
+    .diagnostics-panel-copy > span,
+    .interaction-current-state > span
+  ) {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+  color: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops'] .interaction-current-state {
+  border-color: var(--border);
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .interaction-choice button.is-selected {
+  border-color: color-mix(in srgb, var(--teal) 44%, var(--border));
+  background: color-mix(in srgb, var(--teal) 8%, var(--panel-solid));
+  box-shadow: none;
+  color: var(--text);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.events-empty-state, .diagnostics-empty-state, .ingest-dlq-empty) {
+  min-height: 0;
+  padding: 40px 22px;
+  border-color: var(--border);
+  border-radius: 8px;
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.events-empty-state, .diagnostics-empty-state, .ingest-dlq-empty)
+  > span {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-tint);
+  color: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.events-input-wrap, .diagnostics-input-wrap) > i {
+  color: var(--teal);
+  opacity: 0.76;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-screen {
+  place-items: center;
+  padding: clamp(24px, 6vh, 64px) 20px;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.025), transparent 38%), var(--sidebar);
+}
+
+:root[data-ui-theme='moya-ops'] .auth-card {
+  display: grid;
+  grid-template-columns: minmax(340px, 0.9fr) minmax(420px, 1.1fr);
+  width: min(100%, 980px);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: var(--panel-solid);
+  box-shadow: 0 24px 70px rgba(12, 17, 11, 0.28);
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 620px;
+  padding: clamp(34px, 4.5vw, 54px);
+  overflow: hidden;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.04), transparent 46%),
+    color-mix(in srgb, var(--sidebar) 92%, #17251b);
+  color: #f7f4eb;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand::after {
+  position: absolute;
+  right: -110px;
+  bottom: -120px;
+  width: 310px;
+  height: 310px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 44px rgba(255, 255, 255, 0.018),
+    0 0 0 88px rgba(255, 255, 255, 0.01);
+  content: '';
+  pointer-events: none;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-lockup {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-lockup > span {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.19);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-lockup > div {
+  display: grid;
+  gap: 2px;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-lockup strong {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1rem;
+  letter-spacing: 0.015em;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-lockup small {
+  color: rgba(247, 244, 235, 0.62);
+  font-size: 0.61rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-copy {
+  position: relative;
+  z-index: 1;
+  margin-block: auto;
+  padding-block: 42px;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-copy .eyebrow {
+  color: rgba(247, 244, 235, 0.64);
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-copy h2 {
+  max-width: 360px;
+  margin: 12px 0 18px;
+  color: #f7f4eb;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
+  font-weight: 500;
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-brand-copy > p:last-child {
+  max-width: 350px;
+  margin: 0;
+  color: rgba(247, 244, 235, 0.72);
+  font-size: 0.9rem;
+  line-height: 1.65;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-trust-list {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 0;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-trust-list span {
+  position: relative;
+  padding: 10px 0 10px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+  color: rgba(247, 244, 235, 0.7);
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-trust-list span::before {
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #85c7bd;
+  box-shadow: 0 0 0 4px rgba(133, 199, 189, 0.09);
+  content: '';
+  transform: translateY(-50%);
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel {
+  position: relative;
+  align-self: center;
+  width: 100%;
+  margin: 0;
+  padding: clamp(38px, 5vw, 58px);
+  border: 0;
+  border-radius: 0;
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel .eyebrow {
+  margin-bottom: 10px;
+  color: var(--text-muted);
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel h1 {
+  color: var(--text);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: clamp(2.35rem, 5vw, 3.15rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel > .muted {
+  margin: 12px 0 0;
+  line-height: 1.6;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel form {
+  gap: 16px;
+  margin-top: 28px;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel form label {
+  gap: 7px;
+  color: var(--text-soft);
+  font-size: 0.79rem;
+  font-weight: 700;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel input {
+  min-height: 46px;
+  padding-inline: 13px;
+  border-radius: 6px;
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel :is(.primary-button, .secondary-button) {
+  justify-content: center;
+  width: 100%;
+  min-height: 44px !important;
+}
+
+:root[data-ui-theme='moya-ops'] .auth-panel .session-notice,
+:root[data-ui-theme='moya-ops'] .auth-panel .error-box {
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+/* Device identity lifecycle ---------------------------------------------
+ * Provisioning is presented as a numbered operational sequence. Decorative
+ * symbols are reduced so ownership, activation and credential state remain
+ * the visual focus.
+ */
+:root[data-ui-theme='moya-ops'] .provisioning-page {
+  gap: 20px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-overview {
+  grid-template-columns: minmax(0, 0.84fr) minmax(480px, 1.16fr);
+  gap: clamp(32px, 4vw, 58px);
+  padding: clamp(28px, 3vw, 42px);
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-overview h2 {
+  font-size: clamp(2.6rem, 3.8vw, 3.45rem);
+  line-height: 0.98;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-overview-copy > p:not(.eyebrow) {
+  margin: 16px 0 22px;
+  font-size: 0.98rem;
+  line-height: 1.58;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-overview-stats > div {
+  min-height: 108px;
+  padding: 15px 16px;
+  border-radius: 8px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-ui-theme='moya-ops']:not([data-theme='dark']) .provisioning-overview-stats > div {
+  border-color: rgba(255, 255, 255, 0.62);
+  background: rgba(245, 242, 233, 0.82);
+  color: #20261f;
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark'] .provisioning-overview-stats > div {
+  background: rgba(255, 255, 255, 0.065);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .provisioning-flow-panel,
+    .provisioning-service-panel,
+    .provisioning-activation-panel,
+    .provisioning-rotation-panel,
+    .provisioning-history-panel
+  ) {
+  padding: 24px 26px;
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-section-heading {
+  align-items: center;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.provisioning-mode-chip, .provisioning-service-chip, .provisioning-history-count) {
+  border-color: var(--border);
+  background: var(--panel-soft);
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-mode-chip > span {
+  color: var(--green);
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-flow {
+  gap: 8px;
+  margin-top: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-flow article {
+  display: block;
+  min-height: 138px;
+  padding: 15px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-flow-number {
+  position: static;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-solid);
+  color: var(--teal);
+  font-size: 0.59rem;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-flow-icon {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-flow article > div {
+  gap: 3px;
+  padding-top: 0;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-flow article p {
+  margin-top: 7px;
+  font-size: 0.69rem;
+}
+
+:root[data-ui-theme='moya-ops'] .flow-arrow {
+  right: -15px;
+  width: 22px;
+  height: 22px;
+  border-color: var(--border);
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-security-grid {
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-security-grid > div {
+  grid-template-columns: 32px minmax(0, 1fr);
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-security-grid > div > span {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--panel-tint);
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-security-grid > div > span i {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-security-grid > div > span::before {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--teal);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--teal) 12%, transparent);
+  content: '';
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-service-grid {
+  gap: 12px;
+}
+
+:root[data-ui-theme='moya-ops'] :is(.provisioning-service-panel, .provisioning-activation-panel) {
+  border-color: var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-card-heading {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding-bottom: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-card-heading > span:first-child {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(
+    .provisioning-token-result,
+    .provisioning-identity-card,
+    .provisioning-rotation-identity,
+    .provisioning-rotation-confirm,
+    .provisioning-retirement
+  ) {
+  border-radius: 7px;
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-rotation-progress li {
+  min-height: 118px;
+  padding: 12px;
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-rotation-progress li > span {
+  border-radius: 6px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-token-table {
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-empty-state {
+  padding: 34px 22px;
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .provisioning-empty-state > span {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+/* Remote operations -----------------------------------------------------
+ * Job creation stays visually primary, while the OTA lifecycle reads as a
+ * compact numbered process rather than a row of decorative icon cards.
+ */
+:root[data-ui-theme='moya-ops'] .jobs-page {
+  gap: 20px;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-overview {
+  grid-template-columns: minmax(0, 0.84fr) minmax(480px, 1.16fr);
+  gap: clamp(32px, 4vw, 58px);
+  padding: clamp(28px, 3vw, 42px);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-overview h2 {
+  font-size: clamp(2.6rem, 3.8vw, 3.45rem);
+  line-height: 0.98;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-overview-copy > p:not(.eyebrow) {
+  margin: 16px 0 22px;
+  font-size: 0.98rem;
+  line-height: 1.58;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-overview-stats > div {
+  min-height: 108px;
+  padding: 15px 16px;
+  border-radius: 8px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-ui-theme='moya-ops']:not([data-theme='dark']) .jobs-overview-stats > div {
+  border-color: rgba(255, 255, 255, 0.62);
+  background: rgba(245, 242, 233, 0.82);
+  color: #20261f;
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark'] .jobs-overview-stats > div {
+  background: rgba(255, 255, 255, 0.065);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.jobs-create-panel, .jobs-pipeline-panel, .jobs-list-panel) {
+  padding: 24px 26px;
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-create-panel {
+  border-color: var(--border);
+  background: var(--panel-solid);
+}
+
+:root[data-ui-theme='moya-ops'] :is(.jobs-section-heading, .jobs-list-heading) {
+  align-items: center;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-heading-copy {
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 12px;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-heading-copy > span {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+  color: var(--teal);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-create-grid {
+  gap: 12px;
+  margin-top: 18px;
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.jobs-create-grid > .field, .jobs-input-wrap, .jobs-input-wrap > .app-select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-selection-summary {
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-selection-summary article {
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 9px;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-selection-summary article > span {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-solid);
+  color: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-selection-summary > i {
+  color: var(--text-faint);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-create-footer {
+  margin-top: 14px;
+  padding-top: 14px;
+}
+
+:root[data-ui-theme='moya-ops'] :is(.jobs-pipeline-chip, .jobs-list-heading > span) {
+  border-color: var(--border);
+  background: var(--panel-soft);
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline-chip > span {
+  color: var(--green);
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline {
+  gap: 8px;
+  margin-top: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article {
+  display: block;
+  min-height: 128px;
+  padding: 14px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article > span {
+  display: none;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article > div {
+  display: block;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article small {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--panel-solid);
+  color: var(--teal);
+  font-size: 0.59rem;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article strong {
+  display: block;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article p {
+  margin-top: 7px;
+  font-size: 0.68rem;
+  line-height: 1.45;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-pipeline article > i {
+  right: -15px;
+  width: 22px;
+  height: 22px;
+  border-color: var(--border);
+  background: var(--panel-solid);
+  color: var(--teal);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-filters {
+  gap: 8px;
+  margin-top: 16px;
+  padding: 10px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-empty-state {
+  margin-top: 12px;
+  padding: 34px 22px;
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .jobs-empty-state > span {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+  box-shadow: none;
+}
+
+/* Firmware release workflow ---------------------------------------------
+ * Treat package verification, release creation and deployment as one calm
+ * operational sequence. Security signals stay visible without turning every
+ * step into a competing card.
+ */
+:root[data-ui-theme='moya-ops'] .firmware-page {
+  gap: 20px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-overview {
+  grid-template-columns: minmax(0, 0.84fr) minmax(480px, 1.16fr);
+  gap: clamp(32px, 4vw, 58px);
+  padding: clamp(28px, 3vw, 42px);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-overview h2 {
+  font-size: clamp(2.6rem, 3.8vw, 3.45rem);
+  line-height: 0.98;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-overview-copy > p:not(.eyebrow) {
+  margin: 16px 0 22px;
+  font-size: 0.98rem;
+  line-height: 1.58;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-overview-stats > div {
+  min-height: 108px;
+  padding: 15px 16px;
+  border-radius: 8px;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:root[data-ui-theme='moya-ops']:not([data-theme='dark']) .firmware-overview-stats > div {
+  border-color: rgba(255, 255, 255, 0.62);
+  background: rgba(245, 242, 233, 0.82);
+  color: #20261f;
+}
+
+:root[data-ui-theme='moya-ops'][data-theme='dark'] .firmware-overview-stats > div {
+  background: rgba(255, 255, 255, 0.065);
+}
+
+:root[data-ui-theme='moya-ops']
+  :is(.firmware-trust-panel, .firmware-upload-panel, .firmware-repository-panel) {
+  padding: 24px 26px;
+  border-radius: 8px;
+  background: var(--panel-solid);
+  box-shadow: var(--shadow-xs);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-section-heading {
+  align-items: center;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-status,
+:root[data-ui-theme='moya-ops'] .firmware-admin-chip {
+  border-color: var(--border);
+  background: var(--panel-soft);
+  color: var(--text-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-status > span {
+  color: var(--green);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-flow {
+  gap: 8px;
+  margin-top: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-flow article {
+  grid-template-columns: 36px minmax(0, 1fr);
+  gap: 9px;
+  min-height: 112px;
+  padding: 12px;
+  border-radius: 7px;
+  background: var(--panel-soft);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-flow article > span {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-flow article > i {
+  right: -15px;
+  width: 22px;
+  height: 22px;
+  border-color: var(--border);
+  background: var(--panel-solid);
+  color: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-flow article p {
+  font-size: 0.67rem;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-anchor {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border-color: var(--border);
+  border-left: 3px solid var(--teal);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-anchor > span {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-solid);
+  color: var(--teal);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-trust-anchor :is(small, code) {
+  color: var(--text-muted);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-upload-panel {
+  border-color: var(--border);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-card-heading {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  padding-bottom: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-card-heading > span:first-child {
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-tint);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-dropzone {
+  grid-template-columns: 46px minmax(0, 1fr) auto;
+  min-height: 108px;
+  margin-top: 16px;
+  padding: 18px;
+  border-color: var(--border-strong);
+  border-radius: 7px;
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-dropzone:hover,
+:root[data-ui-theme='moya-ops'] .firmware-dropzone.has-file {
+  border-color: var(--teal-bright);
+  background: color-mix(in srgb, var(--teal) 6%, var(--panel-soft));
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-dropzone-icon {
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-solid);
+  box-shadow: none;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-security-notes {
+  gap: 8px;
+  margin-top: 10px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-security-notes > div {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-upload-footer {
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-repository-heading {
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-target-summary {
+  margin-bottom: 12px;
+  padding: 12px;
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-target-summary > span {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--panel-solid);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-release-card {
+  border-radius: 8px;
+  background: var(--panel-solid);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-release-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-xs);
+  transform: none;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-release-card > header {
+  background: var(--panel-soft);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-version,
+:root[data-ui-theme='moya-ops'] .firmware-release-details > div,
+:root[data-ui-theme='moya-ops'] .firmware-hash-row {
+  border-radius: 6px;
+  background: var(--panel-tint);
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-empty-state {
+  padding: 34px 22px;
+  border-radius: 7px;
+}
+
+:root[data-ui-theme='moya-ops'] .firmware-empty-state > span {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+
+@media (max-width: 1100px) {
+  :root[data-ui-theme='moya-ops'] .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+    background: var(--canvas);
+  }
+
+  :root[data-ui-theme='moya-ops'] .sidebar {
+    gap: 14px;
+    padding: 12px 18px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  }
+
+  :root[data-ui-theme='moya-ops'] .brand {
+    min-height: auto;
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  :root[data-ui-theme='moya-ops'] .nav-list {
+    gap: 4px;
+    align-content: normal;
+  }
+
+  :root[data-ui-theme='moya-ops'] .nav-list::before {
+    display: none;
+  }
+
+  :root[data-ui-theme='moya-ops'] .nav-list a {
+    min-height: 40px;
+    padding: 6px 9px;
+  }
+}
+
+@media (max-width: 920px) {
+  :root[data-ui-theme='moya-ops'] :is(.provisioning-overview, .jobs-overview, .firmware-overview) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(.provisioning-overview-stats, .jobs-overview-stats, .firmware-overview-stats) {
+    grid-template-columns: repeat(4, minmax(130px, 1fr));
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+@media (max-width: 760px) {
+  :root[data-ui-theme='moya-ops'] .auth-screen {
+    place-items: start center;
+    overflow: auto;
+    padding: 16px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-card {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(100%, 520px);
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-brand {
+    min-height: 0;
+    padding: 22px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-brand::after {
+    right: -92px;
+    bottom: -150px;
+    width: 250px;
+    height: 250px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-brand-copy {
+    margin: 0;
+    padding: 28px 0 14px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-brand-copy h2 {
+    max-width: 420px;
+    margin: 10px 0 0;
+    font-size: clamp(1.75rem, 8vw, 2.15rem);
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-brand-copy > p:last-child {
+    display: none;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-trust-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-trust-list span {
+    padding: 9px 8px 0 13px;
+    font-size: 0.61rem;
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-trust-list span::before {
+    top: calc(50% + 4px);
+  }
+
+  :root[data-ui-theme='moya-ops'] .auth-panel {
+    padding: 30px 24px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid {
+    gap: 16px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid > .device-card {
+    gap: 18px;
+    padding: 20px 18px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid > .device-card > header {
+    align-items: flex-start;
+    flex-direction: column;
+    padding-bottom: 15px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid > .device-card .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  :root[data-ui-theme='moya-ops']
+    .content
+    > .grid
+    > .device-card
+    .metric-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid > .device-card .metric-card {
+    min-height: 92px;
+    padding: 13px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid > .panel,
+  :root[data-ui-theme='moya-ops'] .content > .grid > .two-column > .panel {
+    padding: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid .panel-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid .device-factory-reset {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid .device-factory-reset > :is(div, label, button) {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  :root[data-ui-theme='moya-ops'] .content > .grid .device-factory-reset > button {
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  :root[data-ui-theme='moya-ops'] .sidebar {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .brand {
+    padding-right: 10px;
+    border-right: 1px solid rgba(255, 255, 255, 0.09);
+  }
+
+  :root[data-ui-theme='moya-ops'] .brand-mark {
+    width: 36px;
+    height: 36px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .nav-list a {
+    width: 40px;
+    min-height: 40px;
+    padding: 6px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .nav-list a.router-link-active {
+    border-color: rgba(255, 255, 255, 0.24);
+  }
+
+  :root[data-ui-theme='moya-ops'] .topbar {
+    min-height: 0;
+    margin-bottom: 20px;
+    padding-bottom: 14px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .topbar h1 {
+    font-size: clamp(1.35rem, 7vw, 1.75rem);
+  }
+
+  :root[data-ui-theme='moya-ops'] :is(.panel, .table-panel, .dashboard-command, .dashboard-kpi) {
+    border-radius: 7px;
+  }
+}
+
+@media (max-width: 620px) {
+  :root[data-ui-theme='moya-ops'] .dashboard-kpi {
+    min-height: 94px;
+    padding: 13px 14px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .dashboard-kpi > strong {
+    font-size: 1.75rem;
+  }
+
+  :root[data-ui-theme='moya-ops'] .fleet-breakdown {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .fleet-breakdown > div {
+    min-width: 0;
+    padding: 12px 10px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .fleet-breakdown small {
+    overflow-wrap: anywhere;
+    font-size: 0.62rem;
+  }
+
+  :root[data-ui-theme='moya-ops'] :is(.dashboard-layout, .dashboard-layout-secondary) > .panel {
+    padding: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-page,
+      .telemetry-page,
+      .events-page,
+      .diagnostics-page,
+      .configuration-page,
+      .provisioning-page,
+      .jobs-page,
+      .firmware-page
+    ) {
+    gap: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview,
+      .telemetry-overview,
+      .events-overview,
+      .diagnostics-overview,
+      .configuration-overview,
+      .provisioning-overview,
+      .jobs-overview,
+      .firmware-overview
+    ) {
+    min-height: 0;
+    gap: 20px;
+    padding: 20px 18px;
+    border-radius: 8px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview-meta,
+      .telemetry-overview-meta,
+      .events-overview-meta,
+      .diagnostics-overview-meta,
+      .configuration-overview-meta,
+      .provisioning-overview-meta,
+      .jobs-overview-meta,
+      .firmware-overview-meta
+    ) {
+    gap: 8px;
+    margin-bottom: 15px;
+    font-size: 0.72rem;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview,
+      .telemetry-overview,
+      .events-overview,
+      .diagnostics-overview,
+      .configuration-overview,
+      .provisioning-overview,
+      .jobs-overview,
+      .firmware-overview
+    )
+    h2 {
+    font-size: clamp(2rem, 10vw, 2.25rem);
+    line-height: 1.02;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview-copy,
+      .telemetry-overview-copy,
+      .events-overview-copy,
+      .diagnostics-overview-copy,
+      .configuration-overview-copy,
+      .provisioning-overview-copy,
+      .jobs-overview-copy,
+      .firmware-overview-copy
+    )
+    > p:not(.eyebrow) {
+    margin: 12px 0 18px;
+    font-size: 0.94rem;
+    line-height: 1.5;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview-stats,
+      .telemetry-overview-stats,
+      .events-overview-stats,
+      .diagnostics-overview-stats,
+      .configuration-overview-stats,
+      .provisioning-overview-stats,
+      .jobs-overview-stats,
+      .firmware-overview-stats
+    ) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview-stats,
+      .telemetry-overview-stats,
+      .events-overview-stats,
+      .diagnostics-overview-stats,
+      .configuration-overview-stats,
+      .provisioning-overview-stats,
+      .jobs-overview-stats,
+      .firmware-overview-stats
+    )
+    > div {
+    min-height: 84px;
+    gap: 3px;
+    padding: 12px;
+    border-radius: 8px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview-stats,
+      .telemetry-overview-stats,
+      .events-overview-stats,
+      .diagnostics-overview-stats,
+      .configuration-overview-stats,
+      .provisioning-overview-stats,
+      .jobs-overview-stats,
+      .firmware-overview-stats
+    )
+    strong {
+    font-size: 1.55rem;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview-stats,
+      .telemetry-overview-stats,
+      .events-overview-stats,
+      .diagnostics-overview-stats,
+      .configuration-overview-stats,
+      .provisioning-overview-stats,
+      .jobs-overview-stats,
+      .firmware-overview-stats
+    )
+    :is(span, small) {
+    overflow: visible;
+    font-size: 0.67rem;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(.configuration-state-stat, .diagnostics-state-stat, .telemetry-time-stat) {
+    overflow-wrap: anywhere;
+    font-size: 1rem;
+    line-height: 1.15;
+    white-space: normal;
+  }
+
+  :root[data-ui-theme='moya-ops'] .configuration-state-stat {
+    overflow-wrap: normal;
+    font-size: 0.86rem;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview,
+      .telemetry-overview,
+      .events-overview,
+      .diagnostics-overview,
+      .configuration-overview,
+      .provisioning-overview,
+      .jobs-overview,
+      .firmware-overview
+    )
+    .toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-overview,
+      .telemetry-overview,
+      .events-overview,
+      .diagnostics-overview,
+      .configuration-overview,
+      .provisioning-overview,
+      .jobs-overview,
+      .firmware-overview
+    )
+    .toolbar
+    :is(.primary-button, .secondary-button) {
+    width: 100%;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .devices-empty-state,
+      .telemetry-empty-state,
+      .events-empty-state,
+      .diagnostics-empty-state,
+      .configuration-empty-state,
+      .provisioning-empty-state,
+      .jobs-empty-state,
+      .firmware-empty-state
+    ) {
+    padding: 34px 18px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(.firmware-trust-panel, .firmware-upload-panel, .firmware-repository-panel) {
+    padding: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops'] :is(.jobs-create-panel, .jobs-pipeline-panel, .jobs-list-panel) {
+    padding: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(
+      .provisioning-flow-panel,
+      .provisioning-service-panel,
+      .provisioning-activation-panel,
+      .provisioning-rotation-panel,
+      .provisioning-history-panel
+    ) {
+    padding: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .provisioning-section-heading {
+    align-items: flex-start;
+  }
+
+  :root[data-ui-theme='moya-ops'] :is(.jobs-section-heading, .jobs-list-heading) {
+    gap: 12px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  :root[data-ui-theme='moya-ops'] .jobs-section-heading > .secondary-button {
+    width: 100%;
+  }
+
+  :root[data-ui-theme='moya-ops'] .jobs-pipeline article {
+    min-height: 0;
+  }
+
+  :root[data-ui-theme='moya-ops'] .jobs-pipeline article > i,
+  :root[data-ui-theme='moya-ops'] .jobs-pipeline article:nth-child(3) > i {
+    top: auto;
+    right: 50%;
+    bottom: -15px;
+    transform: translateX(50%) rotate(90deg);
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-section-heading {
+    gap: 12px;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-repository-heading {
+    align-items: stretch;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-repository-heading > div {
+    width: 100%;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-trust-flow article {
+    min-height: 0;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-trust-anchor {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-trust-anchor code {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-card-heading {
+    grid-template-columns: 40px minmax(0, 1fr);
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-dropzone {
+    grid-template-columns: 42px minmax(0, 1fr);
+    padding: 15px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-dropzone-icon {
+    width: 42px;
+    height: 42px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-security-notes > div {
+    min-width: 0;
+  }
+
+  :root[data-ui-theme='moya-ops'] .firmware-security-notes small {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    padding: 22px 20px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-page,
+  :root[data-ui-theme='moya-ops'] .users-page > *,
+  :root[data-ui-theme='moya-ops'] .users-hero > div,
+  :root[data-ui-theme='moya-ops'] .users-invitation-panel > *,
+  :root[data-ui-theme='moya-ops'] .users-invitation-form,
+  :root[data-ui-theme='moya-ops'] .users-invitation-form label,
+  :root[data-ui-theme='moya-ops'] .users-invitation-form input {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-hero .muted {
+    overflow-wrap: anywhere;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-hero h2 {
+    font-size: 2rem;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-count {
+    justify-self: start;
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    :is(.users-invitation-panel, .users-page > .panel:not(.users-hero, .users-invitation-panel)) {
+    padding: 18px;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-invitation-form .primary-button,
+  :root[data-ui-theme='moya-ops']
+    .users-page
+    > .panel:not(.users-hero, .users-invitation-panel)
+    .panel-header
+    .secondary-button {
+    width: 100%;
+  }
+
+  :root[data-ui-theme='moya-ops']
+    .users-page
+    > .panel:not(.users-hero, .users-invitation-panel)
+    > .panel-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  :root[data-ui-theme='moya-ops'] .users-page .table-scroll {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-ui-theme='moya-ops'] *,
+  :root[data-ui-theme='moya-ops'] *::before,
+  :root[data-ui-theme='moya-ops'] *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

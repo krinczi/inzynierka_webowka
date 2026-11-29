@@ -5,8 +5,11 @@ import { createApp } from 'vue';
 import 'primeicons/primeicons.css';
 import './styles.css';
 import './sage-titanium.css';
+import './moya-ops-theme.css';
 import App from './App.vue';
 import { router } from './router';
+
+document.documentElement.dataset.uiTheme = 'moya-ops';
 
 createApp(App)
   .use(createPinia())
